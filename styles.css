@@ -254,25 +254,25 @@ body.plegado #btn-plegar svg { transform: rotate(180deg); }
 /* Botón flotante + (celular) */
 .fab { display: none; }
 @media (max-width: 700px) {
-  .fab { display: flex; align-items: center; justify-content: center; gap: 8px; position: fixed; z-index: 6;
+  .fab { display: inline-flex; align-items: center; position: fixed; z-index: 6;
     right: 16px; bottom: calc(80px + env(safe-area-inset-bottom)); height: 56px; min-width: 56px; padding: 0 16px;
     border: 0; border-radius: 18px; background: var(--azul); color: #fff; cursor: pointer;
     box-shadow: 0 6px 16px rgba(0,0,0,.28), 0 2px 4px rgba(0,0,0,.18);
-    transition: transform .22s ease, opacity .22s ease, padding .22s ease; }
+    transition: transform .25s cubic-bezier(.2, 0, 0, 1), opacity .2s linear; }
   :root[data-tema="oscuro"] .fab { color: #0f141a; }
-  .fab .mas { font-size: 30px; line-height: 1; font-weight: 400; margin-top: -2px; }
-  .fab .fab-texto { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; max-width: 160px;
-    transition: max-width .22s ease, opacity .22s ease; }
+  .fab .mas { width: 24px; flex: none; text-align: center; font-size: 30px; line-height: 1; font-weight: 400; margin-top: -2px; }
+  /* el texto es lo único que cambia de tamaño: el botón se angosta de forma continua, sin saltos */
+  .fab .fab-texto { display: inline-block; overflow: hidden; white-space: nowrap; font-size: 15px; font-weight: 600;
+    max-width: 170px; margin-left: 8px; margin-right: 4px; opacity: 1;
+    transition: max-width .25s cubic-bezier(.2, 0, 0, 1), margin .25s cubic-bezier(.2, 0, 0, 1), opacity .15s linear; }
   /* Modo "se oculta al bajar": solo el + */
-  .fab[data-modo="ocultar"] { padding: 0; width: 56px; }
   .fab[data-modo="ocultar"] .fab-texto { display: none; }
   .fab[data-modo="ocultar"].replegado { transform: translateY(150%); opacity: 0; pointer-events: none; }
   /* Modo "se achica al bajar": "+ Nueva cuenta" que se reduce a "+" */
-  .fab[data-modo="achicar"] { padding: 0 20px 0 16px; }
-  .fab[data-modo="achicar"].replegado { padding: 0; width: 56px; gap: 0; }
-  .fab[data-modo="achicar"].replegado .fab-texto { max-width: 0; opacity: 0; }
+  .fab[data-modo="achicar"].replegado .fab-texto { max-width: 0; margin-left: 0; margin-right: 0; opacity: 0; }
   body.reordenando .fab { transform: translateY(150%); opacity: 0; pointer-events: none; }
   main { padding-bottom: 150px; }
+  @media (prefers-reduced-motion: reduce) { .fab, .fab .fab-texto { transition: none; } }
 }
 /* Pago suelto */
 .chip.suelto { background: var(--ambar-claro); color: var(--ambar); }

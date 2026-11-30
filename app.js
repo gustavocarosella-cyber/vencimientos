@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '13'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '14'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -922,13 +922,25 @@ function actualizarFab() {
   fab.classList.remove('replegado');
 }
 fab.addEventListener('click', () => ACCIONES_FAB[estado.tab][1]());
-let ultimoY = window.scrollY;
+// Cambia solo con un desplazamiento claro en una dirección (evita que tiemble con movimientos chicos
+// o con el rebote elástico al final de la lista)
+let ultimoY = window.scrollY, recorrido = 0, pendienteFab = false;
 window.addEventListener('scroll', () => {
-  const y = window.scrollY, dy = y - ultimoY;
-  if (Math.abs(dy) < 6) return;
-  const alFinal = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
-  fab.classList.toggle('replegado', dy > 0 && y > 40 && !alFinal);
-  ultimoY = y;
+  if (pendienteFab) return;
+  pendienteFab = true;
+  requestAnimationFrame(() => {
+    pendienteFab = false;
+    const y = Math.max(0, window.scrollY), dy = y - ultimoY;
+    ultimoY = y;
+    if (dy === 0) return;
+    if (Math.sign(dy) !== Math.sign(recorrido)) recorrido = 0;
+    recorrido += dy;
+    const alFinal = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+    if (y < 24) return fab.classList.remove('replegado');            // arriba de todo: siempre completo
+    if (fab.dataset.modo === 'ocultar' && alFinal) return fab.classList.remove('replegado');
+    if (recorrido > 32) fab.classList.add('replegado');               // bajando de verdad
+    else if (recorrido < -24) fab.classList.remove('replegado');      // subiendo de verdad
+  });
 }, { passive: true });
 actualizarFab();
 
