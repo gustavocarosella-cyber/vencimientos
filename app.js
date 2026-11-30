@@ -574,6 +574,24 @@ $('#agrupar-mes').addEventListener('change', (e) => {
 prepararSelectorOrden('cuentas', () => { renderCuentas(); renderMes(); });
 prepararSelectorOrden('saldos', () => renderSaldos());
 
+// ---------------------------------------------------------------- tema
+const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');
+function aplicarTema() {
+  const pref = leerPref('tema', 'auto');
+  const oscuro = pref === 'oscuro' || (pref === 'auto' && consultaOscuro.matches);
+  document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', oscuro ? '#1d2a3a' : '#1f3a5f');
+  document.querySelectorAll('#selector-tema [data-tema]').forEach((b) => b.classList.toggle('activo', b.dataset.tema === pref));
+}
+$('#selector-tema').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tema]');
+  if (!b) return;
+  guardarPref('tema', b.dataset.tema);
+  aplicarTema();
+});
+consultaOscuro.addEventListener('change', aplicarTema); // en "Automático", sigue al sistema
+aplicarTema();
+
 // ---------------------------------------------------------------- PWA
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));

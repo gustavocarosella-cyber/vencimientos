@@ -10,6 +10,15 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script>
+    // Aplica el tema antes de dibujar, para que no parpadee
+    (function () {
+      var p = 'auto';
+      try { p = localStorage.getItem('tema') || 'auto'; } catch (e) {}
+      var oscuro = p === 'oscuro' || (p === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -76,7 +85,18 @@
         </div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
-        <div class="acciones"><button class="btn" id="btn-salir">Cerrar sesión</button></div>
+        <div class="ajustes">
+          <div class="grupo">Ajustes de este dispositivo</div>
+          <div class="ajuste">
+            <span>Tema</span>
+            <div class="segmentado" id="selector-tema">
+              <button data-tema="auto">Automático</button>
+              <button data-tema="claro">☀️ Claro</button>
+              <button data-tema="oscuro">🌙 Oscuro</button>
+            </div>
+          </div>
+          <div class="acciones"><button class="btn" id="btn-salir">Cerrar sesión</button></div>
+        </div>
       </section>
     </main>
 
