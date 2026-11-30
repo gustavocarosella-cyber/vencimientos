@@ -102,6 +102,7 @@ revoke all on public.cuentas, public.vencimientos, public.saldos from anon;
 create or replace function public.hoy_ar()
 returns date
 language sql stable
+set search_path = public
 as $$ select (now() at time zone 'America/Argentina/Mendoza')::date $$;
 
 -- Genera los vencimientos del mes para todas las cuentas activas.
