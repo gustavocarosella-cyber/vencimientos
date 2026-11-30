@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '22'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '23'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -229,7 +229,7 @@ async function entrar() {
   if (r1.error) fallo(r1.error, 'generar el mes');
   const r2 = await sb.rpc('actualizar_debitos');
   if (r2.error) fallo(r2.error, 'actualizar débitos');
-  await Promise.all([cargarCuentas(), cargarSaldos()]);
+  await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas()]);
   await cargarMes();
 }
 
@@ -293,17 +293,12 @@ function itemVenc(v, flechas = '') {
 }
 
 function renderMes() {
-  const vs = estado.vencimientos;
-  const ord = ordenar('mes', vs);
+  renderFiltrosActivos('mes');
+  const t = calcularMes();
+  const ord = ordenar('mes', t.vs);
   const pendientes = ord.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
   const hechos = ord.filter((v) => v.estado === 'pagado' || v.estado === 'debitado');
-  const suma = (arr, campo = 'monto') => arr.reduce((a, v) => a + (Number(v[campo]) || 0), 0);
-  const enLiq = estado.saldos.filter((s) => s.incluir_en_liquidez);
-  const liqARS = enLiq.filter((s) => (s.moneda ?? 'ARS') === 'ARS').reduce((a, s) => a + Number(s.saldo), 0);
-  const liqUSD = enLiq.filter((s) => s.moneda === 'USD').reduce((a, s) => a + Number(s.saldo), 0);
-  const faltaARS = suma(pendientes), faltaUSD = suma(pendientes, 'monto_usd');
-  const pagoARS = suma(hechos), pagoUSD = suma(hechos, 'monto_usd');
-  const hayUSD = [faltaUSD, pagoUSD, liqUSD].some((n) => n !== 0);
+  const hayUSD = [t.faltaU, t.pagoU, t.liqU].some((n) => n !== 0);
 
   const poner = (id, ars, usd) => {
     const el = $(`#r-${id}`), sm = $(`#r-${id}-usd`);
@@ -312,10 +307,20 @@ function renderMes() {
     sm.textContent = hayUSD ? fmtUSD(usd) : '';
     sm.classList.toggle('negativo', usd < 0);
   };
-  poner('pendiente', faltaARS, faltaUSD);
-  poner('pagado', pagoARS, pagoUSD);
-  poner('liquidez', liqARS, liqUSD);
-  poner('queda', liqARS - faltaARS, liqUSD - faltaUSD);
+  poner('pendiente', t.faltaA, t.faltaU);
+  poner('pagado', t.pagoA, t.pagoU);
+  poner('liquidez', t.liqA, t.liqU);
+  if (t.depositar) poner('queda', Math.max(0, -t.quedaA), Math.max(0, -t.quedaU));
+  else poner('queda', t.quedaA, t.quedaU);
+  // Con un medio de pago vinculado a una cuenta de Liquidez: saldo de esa cuenta y cuánto depositar
+  $('#r-liquidez-tit').textContent = t.vinculados.length ? 'Saldo vinculado' : 'Liquidez';
+  $('#r-queda-tit').textContent = t.depositar ? 'A depositar' : 'Queda';
+  $('#r-queda').closest('.dato').classList.toggle('a-depositar', t.depositar);
+  const datoLiq = $('#r-liquidez').closest('.dato');
+  let nota = datoLiq.querySelector('.nota-vinculo');
+  if (!nota) { nota = document.createElement('small'); nota.className = 'nota-vinculo'; datoLiq.appendChild(nota); }
+  nota.textContent = t.vinculados.map((s) => s.nombre).join(' + ');
+  nota.hidden = !t.vinculados.length;
 
   const sinMonto = pendientes.filter((v) => v.monto == null && v.monto_usd == null).length;
   let html = '';
@@ -336,9 +341,10 @@ function renderMes() {
       html += hechos.map((v) => itemVenc(v)).join('');
     }
   }
+  if (!t.vs.length && estado.vencimientos.length) html = '<div class="vacio"><p>Ningún vencimiento coincide con el filtro.</p></div>';
   $('#lista-mes').innerHTML = html;
   actualizarCompactos();
-  $('#mes-vacio').hidden = vs.length > 0;
+  $('#mes-vacio').hidden = estado.vencimientos.length > 0;
 }
 
 $('#lista-mes').addEventListener('click', async (e) => {
@@ -403,12 +409,15 @@ async function editarSuelto(v) {
   f.reset();
   $('#suelto-titulo').textContent = v ? 'Pago único' : 'Nuevo pago único';
   $('#suelto-borrar').hidden = !v;
+  $('#suelto-copiar').hidden = !v;
+  llenarSelect(f.categoria, 'categorias', v?.categoria || 'Otro');
+  llenarSelect(f.medio_pago, 'medios', v?.medio_pago ?? '');
   const hoyIso = iso(hoy());
   const enEsteMes = iso(primerDia(hoy())) === iso(estado.periodo);
   if (v) {
-    f.nombre.value = v.nombre ?? ''; f.categoria.value = v.categoria || 'Otro';
+    f.nombre.value = v.nombre ?? '';
     f.fecha_vencimiento.value = v.fecha_vencimiento; f.monto.value = montoTexto(v.monto); f.monto_usd.value = montoTexto(v.monto_usd);
-    f.medio_pago.value = v.medio_pago ?? ''; f.notas.value = v.notas ?? '';
+    f.notas.value = v.notas ?? '';
     f.pagado.checked = v.estado === 'pagado' || v.estado === 'debitado';
   } else {
     f.fecha_vencimiento.value = enEsteMes ? hoyIso : iso(estado.periodo);
@@ -421,13 +430,14 @@ async function editarSuelto(v) {
     if (error) return fallo(error, 'eliminar');
     return cargarMes();
   }
+  if (r === 'copiar') return copiarUnico(v);
   if (r !== 'ok') return;
   const fecha = f.fecha_vencimiento.value;
   const pagado = f.pagado.checked;
   const datos = {
     nombre: f.nombre.value.trim(),
     categoria: f.categoria.value,
-    medio_pago: f.medio_pago.value.trim() || null,
+    medio_pago: f.medio_pago.value || null,
     fecha_vencimiento: fecha,
     periodo: `${fecha.slice(0, 7)}-01`,
     monto: parseMonto(f.monto.value),
@@ -507,21 +517,25 @@ const sumar = (arr, campo) => redondear(arr.reduce((a, x) => a + (Number(x[campo
 function renderCuentas() {
   queueMicrotask(actualizarCompactos);
   const lista = $('#lista-cuentas');
-  const act = estado.cuentas.filter((c) => c.activa);
-  const inactivas = estado.cuentas.length - act.length;
+  renderFiltrosActivos('cuentas');
+  const base = filtrar('cuentas', estado.cuentas);
+  const act = base.filter((c) => c.activa);
+  const inactivas = base.length - act.length;
+  const realMes = filtrar('mes', estado.vencimientos, estado.filtros.cuentas);
   $('#resumen-cuentas').innerHTML = estado.cuentas.length
     ? datoHTML('Total estimado por mes', sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'),
         `${act.length} activa${act.length === 1 ? '' : 's'}${inactivas ? ` · ${inactivas} inactiva${inactivas === 1 ? '' : 's'} no suma${inactivas === 1 ? '' : 'n'}` : ''}`) +
-      datoHTML('Real de este mes', sumar(estado.vencimientos, 'monto'), sumar(estado.vencimientos, 'monto_usd'),
+      datoHTML('Real de este mes', sumar(realMes, 'monto'), sumar(realMes, 'monto_usd'),
         `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`)
     : '';
   if (!estado.cuentas.length) {
     lista.innerHTML = '<div class="vacio"><p>Cargá tus tarjetas, servicios e impuestos una sola vez.<br>Después cada mes se generan solos.</p></div>';
     return;
   }
+  if (!base.length) { lista.innerHTML = '<div class="vacio"><p>Ninguna cuenta coincide con el filtro.</p></div>'; return; }
   const re = estado.reordenando === 'cuentas';
   lista.classList.toggle('reordenando', re);
-  const vista = ordenar('cuentas', estado.cuentas);
+  const vista = ordenar('cuentas', base);
   const activas = vista.filter((c) => c.activa).length;
   lista.innerHTML = vista.map((c, i) => `
     <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
@@ -549,10 +563,12 @@ async function editarCuenta(c) {
   f.reset();
   $('#cuenta-titulo').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
   $('#cuenta-borrar').hidden = !c;
+  llenarSelect(f.categoria, 'categorias', c?.categoria ?? 'Tarjeta');
+  llenarSelect(f.medio_pago, 'medios', c?.medio_pago ?? '');
   if (c) {
-    f.nombre.value = c.nombre; f.categoria.value = c.categoria;
+    f.nombre.value = c.nombre;
     f.dia_vencimiento.value = c.dia_vencimiento; f.monto_estimado.value = montoTexto(c.monto_estimado); f.monto_estimado_usd.value = montoTexto(c.monto_estimado_usd);
-    f.medio_pago.value = c.medio_pago ?? ''; f.debito_automatico.checked = c.debito_automatico;
+    f.debito_automatico.checked = c.debito_automatico;
     f.alias_email.value = c.alias_email ?? ''; f.notas.value = c.notas ?? ''; f.activa.checked = c.activa;
   }
   const r = await abrirDialogo(dlg);
@@ -570,7 +586,7 @@ async function editarCuenta(c) {
     dia_vencimiento: Number(f.dia_vencimiento.value),
     monto_estimado: parseMonto(f.monto_estimado.value),
     monto_estimado_usd: parseMonto(f.monto_estimado_usd.value),
-    medio_pago: f.medio_pago.value.trim() || null,
+    medio_pago: f.medio_pago.value || null,
     debito_automatico: f.debito_automatico.checked,
     alias_email: f.alias_email.value.trim() || null,
     notas: f.notas.value.trim() || null,
@@ -712,30 +728,32 @@ const nombreMes = () => `${MESES[estado.periodo.getMonth()]} ${estado.periodo.ge
 const totalesTexto = (ars, usd) => `${pesos.format(ars)}  ·  ${fmtUSD(usd)}`.replace(/\u00a0/g, ' ');
 
 function tablaMes() {
-  const ord = ordenar('mes', estado.vencimientos);
+  const t = calcularMes();
+  const ord = ordenar('mes', t.vs);
   const esHecho = (v) => v.estado === 'pagado' || v.estado === 'debitado';
   const vs = estado.agruparMes ? [...ord.filter((v) => !esHecho(v)), ...ord.filter(esHecho)] : ord;
-  const pend = vs.filter((v) => !esHecho(v)), hechos = vs.filter(esHecho);
-  const suman = estado.saldos.filter((s) => s.incluir_en_liquidez);
-  const liq = (m) => redondear(suman.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
-  const fA = sumar(pend, 'monto'), fU = sumar(pend, 'monto_usd');
+  const hechos = t.hechos, fA = t.faltaA, fU = t.faltaU;
+  const tituloLiq = t.vinculados.length ? 'Saldo vinculado' : 'Liquidez';
+  const tituloQueda = t.depositar ? 'A depositar' : 'Queda';
+  const qA = t.depositar ? Math.max(0, -t.quedaA) : t.quedaA, qU = t.depositar ? Math.max(0, -t.quedaU) : t.quedaU;
+  const filtro = describirFiltro('mes');
   return {
     titulo: `Vencimientos — ${nombreMes()}`,
-    subtitulo: `${vs.length} vencimientos · ${pend.length} por pagar · ${hechos.length} pagados`,
-    archivo: `Vencimientos GLC - Mes ${iso(estado.periodo).slice(0, 7)}`,
+    subtitulo: `${vs.length} vencimientos · ${t.pend.length} por pagar · ${hechos.length} pagados${filtro ? ` · ${filtro}` : ''}`,
+    archivo: `Vencimientos GLC - Mes ${iso(estado.periodo).slice(0, 7)}${filtro ? ' (filtrado)' : ''}`,
     hoja: nombreMes(), horizontal: true,
     resumenNum: [
       { etiqueta: 'Falta pagar', ars: fA, usd: fU },
-      { etiqueta: 'Pagado', ars: sumar(hechos, 'monto'), usd: sumar(hechos, 'monto_usd') },
-      { etiqueta: 'Liquidez', ars: liq('ARS'), usd: liq('USD') },
-      { etiqueta: 'Queda', ars: redondear(liq('ARS') - fA), usd: redondear(liq('USD') - fU) },
+      { etiqueta: 'Pagado', ars: t.pagoA, usd: t.pagoU },
+      { etiqueta: tituloLiq, ars: t.liqA, usd: t.liqU },
+      { etiqueta: tituloQueda, ars: qA, usd: qU },
     ],
     marcas: vs.map((v) => (esHecho(v) ? 'hecho' : claseVenc(v) === 'vencido' ? 'vencido' : claseVenc(v) === 'proximo' ? 'pronto' : null)),
     resumen: [
       ['Falta pagar', totalesTexto(fA, fU)],
-      ['Pagado', totalesTexto(sumar(hechos, 'monto'), sumar(hechos, 'monto_usd'))],
-      ['Liquidez', totalesTexto(liq('ARS'), liq('USD'))],
-      ['Queda', totalesTexto(liq('ARS') - fA, liq('USD') - fU)],
+      ['Pagado', totalesTexto(t.pagoA, t.pagoU)],
+      [tituloLiq, totalesTexto(t.liqA, t.liqU)],
+      [tituloQueda, totalesTexto(qA, qU)],
     ],
     columnas: [
       { titulo: 'Vence', tipo: 'fecha', ancho: 13 }, { titulo: 'Cuenta', tipo: 'texto', ancho: 28 },
@@ -755,14 +773,16 @@ function tablaMes() {
 }
 
 function tablaCuentas() {
-  const vista = ordenar('cuentas', estado.cuentas), act = vista.filter((c) => c.activa);
+  const vista = ordenar('cuentas', filtrar('cuentas', estado.cuentas)), act = vista.filter((c) => c.activa);
+  const realMes = filtrar('mes', estado.vencimientos, estado.filtros.cuentas);
+  const filtro = describirFiltro('cuentas');
   return {
     titulo: 'Cuentas',
-    subtitulo: `${vista.length} cuentas · ${act.length} activas · al ${iso(hoy()).split('-').reverse().join('/')}`,
-    archivo: `Vencimientos GLC - Cuentas ${iso(hoy())}`, hoja: 'Cuentas', horizontal: true,
+    subtitulo: `${vista.length} cuentas · ${act.length} activas · al ${iso(hoy()).split('-').reverse().join('/')}${filtro ? ` · ${filtro}` : ''}`,
+    archivo: `Vencimientos GLC - Cuentas ${iso(hoy())}${filtro ? ' (filtrado)' : ''}`, hoja: 'Cuentas', horizontal: true,
     resumenNum: [
       { etiqueta: 'Estimado por mes (activas)', ars: sumar(act, 'monto_estimado'), usd: sumar(act, 'monto_estimado_usd') },
-      { etiqueta: 'Real de ' + nombreMes(), ars: sumar(estado.vencimientos, 'monto'), usd: sumar(estado.vencimientos, 'monto_usd') },
+      { etiqueta: 'Real de ' + nombreMes(), ars: sumar(realMes, 'monto'), usd: sumar(realMes, 'monto_usd') },
     ],
     marcas: vista.map((c) => (c.activa ? null : 'hecho')),
     resumen: [['Total estimado por mes (activas)', totalesTexto(sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'))]],
@@ -892,10 +912,16 @@ function abrirMenu() {
     `<button class="opcion ${actual === v ? 'elegida' : ''}" role="menuitemradio" aria-checked="${actual === v}" data-menu-orden="${v}"><span class="marca">${actual === v ? '✓' : ''}</span>${t}</button>`).join('');
   if (lista === 'mes') html += `<button class="opcion" role="menuitemcheckbox" aria-checked="${estado.agruparMes}" data-menu-agrupar><span class="marca">${estado.agruparMes ? '☑' : '☐'}</span>Pendientes arriba</button>`;
   if (actual === 'personal') html += '<button class="opcion" role="menuitem" data-menu-reordenar><span class="marca">↕</span>Reordenar…</button>';
+  if (lista === 'mes' || lista === 'cuentas') {
+    const n = cantidadFiltros(lista);
+    html += `<hr><button class="opcion ${n ? 'elegida' : ''}" role="menuitem" data-menu-filtrar><span class="marca">⚲</span>Filtrar…${n ? ` (${n} activo${n === 1 ? '' : 's'})` : ''}</button>`;
+  }
   html += `<hr><div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="pdf"><span class="marca">⬇</span>PDF</button>
     <hr><div class="titulo-sec">Configuración</div>
+    <button class="opcion" role="menuitem" data-menu-lista="categorias"><span class="marca">▤</span>Categorías…</button>
+    <button class="opcion" role="menuitem" data-menu-lista="medios"><span class="marca">▤</span>Medios de pago…</button>
     <div class="sub-sec">Tema</div>
     ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
       const sel = leerPref('tema', 'auto') === k;
@@ -939,6 +965,9 @@ menu.addEventListener('click', (e) => {
     cb.dispatchEvent(new Event('change'));
     return abrirMenu();
   }
+  if (e.target.closest('[data-menu-filtrar]')) { cerrarMenu(); return abrirFiltro(lista); }
+  const ml = e.target.closest('[data-menu-lista]');
+  if (ml) { cerrarMenu(); return configurarLista(ml.dataset.menuLista); }
   if (e.target.closest('[data-menu-salir]')) {
     cerrarMenu();
     if (confirm('¿Cerrar sesión?\nPara volver a entrar vas a necesitar tu email y contraseña.')) sb.auth.signOut();
@@ -963,6 +992,259 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
 }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
+
+// ---------------------------------------------------------------- listas configurables (categorías y medios de pago)
+estado.categorias = [];
+estado.medios = [];
+const TABLA_LISTA = { categorias: 'categorias', medios: 'medios_pago' };
+const CAMPO_LISTA = { categorias: 'categoria', medios: 'medio_pago' };
+
+async function cargarListas() {
+  const [c, m] = await Promise.all([
+    sb.from('categorias').select('*').order('nombre'),
+    sb.from('medios_pago').select('*').order('nombre'),
+  ]);
+  if (c.error) fallo(c.error, 'cargar las categorías'); else estado.categorias = c.data;
+  if (m.error) fallo(m.error, 'cargar los medios de pago'); else estado.medios = m.data;
+}
+
+// Nombres de la lista + los que ya se usan (por si alguno no está en la lista), sin repetir, alfabético
+function nombresLista(tipo, extra) {
+  const campo = CAMPO_LISTA[tipo];
+  const set = new Set(estado[tipo].map((x) => x.nombre));
+  estado.cuentas.forEach((c) => c[campo] && set.add(c[campo]));
+  estado.vencimientos.forEach((v) => v[campo] && set.add(v[campo]));
+  if (extra) set.add(extra);
+  return [...set].sort(cmpTexto);
+}
+
+function llenarSelect(sel, tipo, actual) {
+  let html = tipo === 'medios' ? '<option value="">— Sin medio de pago —</option>' : '';
+  html += nombresLista(tipo, actual).map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+  html += '<option value="__nuevo__">+ Agregar nuevo…</option>';
+  sel.innerHTML = html;
+  sel.value = actual ?? '';
+  sel.dataset.anterior = sel.value;
+}
+
+async function agregarALista(tipo, nombre) {
+  const { error } = await sb.from(TABLA_LISTA[tipo]).insert({ nombre });
+  if (error && error.code !== '23505') { fallo(error); return false; } // 23505 = ya existía
+  await cargarListas();
+  return true;
+}
+
+// "+ Agregar nuevo…" dentro de un selector
+document.addEventListener('change', async (e) => {
+  const sel = e.target.closest('select[data-lista]');
+  if (!sel) return;
+  if (sel.value !== '__nuevo__') { sel.dataset.anterior = sel.value; return; }
+  const tipo = sel.dataset.lista;
+  const nombre = (prompt(tipo === 'medios' ? 'Nombre del nuevo medio de pago:' : 'Nombre de la nueva categoría:') || '').trim();
+  if (!nombre) { sel.value = sel.dataset.anterior || ''; return; }
+  if (await agregarALista(tipo, nombre)) llenarSelect(sel, tipo, nombre);
+  else sel.value = sel.dataset.anterior || '';
+});
+
+function usosDe(tipo, nombre) {
+  const campo = CAMPO_LISTA[tipo];
+  return estado.cuentas.filter((c) => c[campo] === nombre).length +
+    estado.vencimientos.filter((v) => !v.cuenta_id && v[campo] === nombre).length;
+}
+
+function renderListaConfig(tipo) {
+  const items = [...estado[tipo]].sort((a, b) => cmpTexto(a.nombre, b.nombre));
+  const saldos = [...estado.saldos].sort((a, b) => cmpTexto(a.nombre, b.nombre) || cmpTexto(a.moneda, b.moneda));
+  $('#lista-items').innerHTML = items.length ? items.map((x) => {
+    const n = usosDe(tipo, x.nombre);
+    const vinculo = tipo !== 'medios' ? '' : `<label>Cuenta de Liquidez vinculada
+        <select data-vinculo="${x.id}"><option value="">— Ninguna —</option>${saldos.map((s) =>
+          `<option value="${s.id}" ${s.id === x.saldo_id ? 'selected' : ''}>${esc(s.nombre)} (${s.moneda === 'USD' ? 'US$' : '$'})</option>`).join('')}</select></label>`;
+    return `<div class="fila-config">
+      <div class="arriba"><span class="nom">${esc(x.nombre)}</span><span class="uso">${n ? `${n} en uso` : 'sin uso'}</span>
+        <button type="button" class="mini" data-renombrar="${x.id}" title="Renombrar" aria-label="Renombrar">✎</button>
+        <button type="button" class="mini borrar" data-borrar="${x.id}" title="Borrar" aria-label="Borrar">🗑</button></div>
+      ${vinculo}</div>`;
+  }).join('') : '<p class="ayuda-dlg">Todavía no hay elementos.</p>';
+}
+
+async function configurarLista(tipo) {
+  const dlg = $('#dlg-lista');
+  dlg.dataset.tipo = tipo;
+  $('#lista-titulo').textContent = tipo === 'medios' ? 'Medios de pago' : 'Categorías';
+  $('#lista-ayuda').textContent = tipo === 'medios'
+    ? 'Vinculá cada medio con su cuenta de Liquidez: al filtrar por ese medio vas a ver cuánto depositar. Para unir dos medios, renombrá uno con el nombre del otro.'
+    : 'Para unir dos categorías, renombrá una con el nombre de la otra.';
+  $('#lista-nuevo').value = '';
+  renderListaConfig(tipo);
+  await abrirDialogo(dlg);
+  await Promise.all([cargarCuentas(), cargarListas()]);
+  await cargarMes();
+}
+
+$('#lista-agregar').addEventListener('click', async () => {
+  const tipo = $('#dlg-lista').dataset.tipo, inp = $('#lista-nuevo');
+  const nombre = inp.value.trim();
+  if (!nombre) return inp.focus();
+  if (await agregarALista(tipo, nombre)) { inp.value = ''; renderListaConfig(tipo); }
+});
+$('#lista-nuevo').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#lista-agregar').click(); } });
+
+$('#lista-items').addEventListener('click', async (e) => {
+  const tipo = $('#dlg-lista').dataset.tipo;
+  const rn = e.target.closest('[data-renombrar]'), br = e.target.closest('[data-borrar]');
+  if (rn) {
+    const x = estado[tipo].find((i) => i.id === rn.dataset.renombrar);
+    const nuevo = (prompt('Nuevo nombre:', x.nombre) || '').trim();
+    if (!nuevo || nuevo === x.nombre) return;
+    const existe = estado[tipo].some((i) => i.nombre === nuevo && i.id !== x.id);
+    if (existe && !confirm(`Ya existe "${nuevo}". Se van a unir: todo lo que usa "${x.nombre}" pasa a "${nuevo}". ¿Seguir?`)) return;
+    const { error } = await sb.rpc(tipo === 'medios' ? 'renombrar_medio' : 'renombrar_categoria', { p_id: x.id, p_nombre: nuevo });
+    if (error) return fallo(error, 'renombrar');
+    await Promise.all([cargarListas(), cargarCuentas()]);
+    renderListaConfig(tipo);
+    toast(existe ? 'Unidos' : 'Renombrado');
+  }
+  if (br) {
+    const x = estado[tipo].find((i) => i.id === br.dataset.borrar);
+    const n = usosDe(tipo, x.nombre);
+    const queda = tipo === 'medios' ? 'quedan sin medio de pago' : 'pasan a la categoría "Otro"';
+    if (!confirm(`¿Borrar "${x.nombre}"?${n ? `\n\n${n} elemento${n === 1 ? '' : 's'} que lo usa${n === 1 ? '' : 'n'} ${queda}.` : ''}`)) return;
+    const { error } = await sb.rpc(tipo === 'medios' ? 'borrar_medio' : 'borrar_categoria', { p_id: x.id });
+    if (error) return fallo(error, 'borrar');
+    await Promise.all([cargarListas(), cargarCuentas()]);
+    renderListaConfig(tipo);
+  }
+});
+$('#lista-items').addEventListener('change', async (e) => {
+  const s = e.target.closest('[data-vinculo]');
+  if (!s) return;
+  const { error } = await sb.from('medios_pago').update({ saldo_id: s.value || null }).eq('id', s.dataset.vinculo);
+  if (error) return fallo(error);
+  await cargarListas();
+  toast(s.value ? 'Vinculado' : 'Sin vínculo');
+});
+
+// ---------------------------------------------------------------- filtros (Mes y Cuentas)
+const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null });
+estado.filtros = { mes: filtroVacio(), cuentas: filtroVacio() };
+const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0); };
+
+function datosFiltro(x) {
+  if (x.fecha_vencimiento) return {  // vencimiento
+    medio: x.cuentas?.medio_pago ?? x.medio_pago ?? '', cat: x.cuentas?.categoria ?? x.categoria ?? '', dia: Number(x.fecha_vencimiento.slice(8, 10)) };
+  return { medio: x.medio_pago ?? '', cat: x.categoria ?? '', dia: x.dia_vencimiento }; // cuenta
+}
+function filtrar(lista, arr, f = estado.filtros[lista]) {
+  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta) return arr;
+  return arr.filter((x) => {
+    const d = datosFiltro(x);
+    if (f.medios.length && !f.medios.includes(d.medio)) return false;
+    if (f.categorias.length && !f.categorias.includes(d.cat)) return false;
+    if (f.desde && d.dia < f.desde) return false;
+    if (f.hasta && d.dia > f.hasta) return false;
+    return true;
+  });
+}
+
+// Totales del mes con el filtro aplicado; si el filtro es por medios vinculados, la liquidez es la de esas cuentas
+function calcularMes() {
+  const vs = filtrar('mes', estado.vencimientos);
+  const esHecho = (v) => v.estado === 'pagado' || v.estado === 'debitado';
+  const pend = vs.filter((v) => !esHecho(v)), hechos = vs.filter(esHecho);
+  const fm = estado.filtros.mes;
+  const vinculados = fm.medios.length
+    ? [...new Map(estado.medios.filter((m) => fm.medios.includes(m.nombre) && m.saldo_id)
+        .map((m) => [m.saldo_id, estado.saldos.find((s) => s.id === m.saldo_id)])).values()].filter(Boolean)
+    : [];
+  const base = vinculados.length ? vinculados : estado.saldos.filter((s) => s.incluir_en_liquidez);
+  const liq = (m) => redondear(base.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
+  const t = { vs, pend, hechos, vinculados,
+    faltaA: sumar(pend, 'monto'), faltaU: sumar(pend, 'monto_usd'), pagoA: sumar(hechos, 'monto'), pagoU: sumar(hechos, 'monto_usd'),
+    liqA: liq('ARS'), liqU: liq('USD') };
+  t.quedaA = redondear(t.liqA - t.faltaA);
+  t.quedaU = redondear(t.liqU - t.faltaU);
+  t.depositar = vinculados.length > 0 && (t.quedaA < 0 || t.quedaU < 0);
+  return t;
+}
+
+function textoDias(f) {
+  if (f.desde && f.hasta) return f.desde === f.hasta ? `Día ${f.desde}` : `Días ${f.desde} a ${f.hasta}`;
+  return f.desde ? `Desde el día ${f.desde}` : `Hasta el día ${f.hasta}`;
+}
+const nombreMedio = (n) => n || 'Sin medio';
+function describirFiltro(lista) {
+  const f = estado.filtros[lista], partes = [];
+  if (f.medios.length) partes.push(`Medio: ${f.medios.map(nombreMedio).join(', ')}`);
+  if (f.categorias.length) partes.push(`Categoría: ${f.categorias.join(', ')}`);
+  if (f.desde || f.hasta) partes.push(textoDias(f));
+  return partes.length ? `Filtro: ${partes.join(' · ')}` : '';
+}
+
+function renderFiltrosActivos(lista) {
+  const cont = $(`#filtros-${lista}`), f = estado.filtros[lista];
+  const chips = [];
+  const chip = (clave, texto) => `<button type="button" class="filtro-chip" data-abrir-filtro="${lista}" title="${esc(texto)}"><span class="txt">${esc(texto)}</span><span class="x" data-quitar="${clave}" data-lista="${lista}" aria-label="Quitar">✕</span></button>`;
+  if (f.medios.length) chips.push(chip('medios', f.medios.length === 1 ? nombreMedio(f.medios[0]) : `${f.medios.length} medios de pago`));
+  if (f.categorias.length) chips.push(chip('categorias', f.categorias.length === 1 ? f.categorias[0] : `${f.categorias.length} categorías`));
+  if (f.desde || f.hasta) chips.push(chip('dias', textoDias(f)));
+  cont.innerHTML = chips.join('') + (chips.length > 1 ? `<button type="button" class="limpiar" data-quitar="todo" data-lista="${lista}">Quitar filtros</button>` : '');
+  cont.hidden = !chips.length;
+  document.querySelectorAll(`[data-filtrar="${lista}"]`).forEach((b) => (b.textContent = chips.length ? `⚲ Filtrar (${chips.length})` : '⚲ Filtrar'));
+}
+
+document.addEventListener('click', (e) => {
+  const q = e.target.closest('[data-quitar]');
+  if (q) {
+    e.stopPropagation();
+    const lista = q.dataset.lista, f = estado.filtros[lista];
+    if (q.dataset.quitar === 'todo') estado.filtros[lista] = filtroVacio();
+    else if (q.dataset.quitar === 'dias') { f.desde = null; f.hasta = null; }
+    else f[q.dataset.quitar] = [];
+    return renderDe(lista)();
+  }
+  const a = e.target.closest('[data-abrir-filtro], [data-filtrar]');
+  if (a) abrirFiltro(a.dataset.abrirFiltro || a.dataset.filtrar);
+});
+
+async function abrirFiltro(lista) {
+  const f = estado.filtros[lista], dlg = $('#dlg-filtro'), form = $('#form-filtro');
+  $('#filtro-titulo').textContent = lista === 'mes' ? `Filtrar ${nombreMes()}` : 'Filtrar cuentas';
+  const casillas = (nombres, elegidos, grupo) => nombres.map((n) =>
+    `<label class="check"><input type="checkbox" data-grupo="${grupo}" value="${esc(n)}" ${elegidos.includes(n) ? 'checked' : ''}> ${esc(grupo === 'medios' ? nombreMedio(n) : n)}${grupo === 'medios' && estado.medios.find((m) => m.nombre === n)?.saldo_id ? ' <span class="chip">vinculado</span>' : ''}</label>`).join('');
+  $('#filtro-medios').innerHTML = casillas([...nombresLista('medios'), ''], f.medios, 'medios');
+  $('#filtro-categorias').innerHTML = casillas(nombresLista('categorias'), f.categorias, 'categorias');
+  form.desde.value = f.desde ?? ''; form.hasta.value = f.hasta ?? '';
+  const r = await abrirDialogo(dlg);
+  if (r === 'limpiar') estado.filtros[lista] = filtroVacio();
+  else if (r === 'ok') {
+    const marcados = (g) => [...form.querySelectorAll(`input[data-grupo="${g}"]:checked`)].map((i) => i.value);
+    let desde = Number(form.desde.value) || null, hasta = Number(form.hasta.value) || null;
+    if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
+    estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta };
+  } else return;
+  renderDe(lista)();
+}
+
+// ---------------------------------------------------------------- copiar un pago único a otro mes
+async function copiarUnico(v) {
+  const dlg = $('#dlg-copiar'), f = $('#form-copiar');
+  const sig = sumarMeses(deISO(v.fecha_vencimiento), 1);
+  f.mes.value = iso(sig).slice(0, 7);
+  $('#copiar-que').textContent = `${v.nombre}${v.monto != null ? ` · ${pesos.format(v.monto)}` : ''}`;
+  if (await abrirDialogo(dlg) !== 'ok' || !f.mes.value) return;
+  const [y, m] = f.mes.value.split('-').map(Number);
+  const ultimo = new Date(y, m, 0).getDate();
+  const dia = Math.min(Number(v.fecha_vencimiento.slice(8, 10)), ultimo);
+  const fecha = `${f.mes.value}-${String(dia).padStart(2, '0')}`;
+  const { error } = await sb.from('vencimientos').insert({
+    nombre: v.nombre, categoria: v.categoria, medio_pago: v.medio_pago, monto: v.monto, monto_usd: v.monto_usd,
+    notas: v.notas, fecha_vencimiento: fecha, periodo: `${f.mes.value}-01`, estado: 'pendiente', origen: 'manual',
+  });
+  if (error) return fallo(error, 'copiar');
+  toast(`Copiado a ${MESES[m - 1]} ${y}`);
+  await cargarMes();
+}
 
 // ---------------------------------------------------------------- botón flotante + (celular)
 const fab = $('#fab');

@@ -348,3 +348,111 @@ alter table public.vencimientos add column if not exists medio_pago text;
 alter table public.vencimientos drop constraint if exists vencimientos_cuenta_o_nombre;
 alter table public.vencimientos add constraint vencimientos_cuenta_o_nombre
   check (cuenta_id is not null or nullif(btrim(nombre), '') is not null);
+
+-- ---------------------------------------------------------------------
+-- 9) LISTAS CONFIGURABLES: CATEGORÍAS Y MEDIOS DE PAGO (v1.5)
+-- ---------------------------------------------------------------------
+-- Listas configurables: categorías y medios de pago (los textos en cuentas/vencimientos siguen siendo la referencia)
+create table if not exists public.categorias (
+  id        uuid primary key default gen_random_uuid(),
+  user_id   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nombre    text not null check (btrim(nombre) <> ''),
+  creado_en timestamptz not null default now(),
+  unique (user_id, nombre)
+);
+create table if not exists public.medios_pago (
+  id        uuid primary key default gen_random_uuid(),
+  user_id   uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nombre    text not null check (btrim(nombre) <> ''),
+  saldo_id  uuid references public.saldos(id) on delete set null,   -- cuenta de Liquidez vinculada (opcional)
+  creado_en timestamptz not null default now(),
+  unique (user_id, nombre)
+);
+alter table public.categorias  enable row level security;
+alter table public.medios_pago enable row level security;
+drop policy if exists solo_propios on public.categorias;
+create policy solo_propios on public.categorias for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists solo_propios on public.medios_pago;
+create policy solo_propios on public.medios_pago for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.categorias, public.medios_pago to authenticated;
+revoke all on public.categorias, public.medios_pago from anon;
+
+-- Carga inicial: categorías habituales + las que ya se usan; medios = los textos que ya se usan, tal cual
+insert into public.categorias (user_id, nombre)
+select u.id, c.nombre
+  from auth.users u
+ cross join (values ('Tarjeta'),('Servicio'),('Impuesto'),('Prepaga'),('Expensas'),('Alquiler'),('Seguro'),
+                    ('Préstamo'),('Suscripción'),('Hogar'),('Salud'),('Auto'),('Educación'),('Regalo'),('Viaje'),('Trabajo'),('Otro')) c(nombre)
+on conflict (user_id, nombre) do nothing;
+insert into public.categorias (user_id, nombre)
+select distinct user_id, btrim(categoria) from public.cuentas where nullif(btrim(categoria), '') is not null
+union select distinct user_id, btrim(categoria) from public.vencimientos where nullif(btrim(categoria), '') is not null
+on conflict (user_id, nombre) do nothing;
+insert into public.medios_pago (user_id, nombre)
+select distinct user_id, btrim(medio_pago) from public.cuentas where nullif(btrim(medio_pago), '') is not null
+union select distinct user_id, btrim(medio_pago) from public.vencimientos where nullif(btrim(medio_pago), '') is not null
+on conflict (user_id, nombre) do nothing;
+
+-- Renombrar en cascada. Si el nombre nuevo ya existe, los une (todo pasa al existente y se borra el viejo).
+create or replace function public.renombrar_categoria(p_id uuid, p_nombre text)
+returns void language plpgsql security invoker set search_path = public as $$
+declare v_viejo text; v_nuevo text := btrim(p_nombre);
+begin
+  if v_nuevo = '' then raise exception 'El nombre no puede quedar vacío'; end if;
+  select nombre into v_viejo from public.categorias where id = p_id and user_id = auth.uid();
+  if v_viejo is null or v_viejo = v_nuevo then return; end if;
+  update public.cuentas      set categoria = v_nuevo where categoria = v_viejo and user_id = auth.uid();
+  update public.vencimientos set categoria = v_nuevo where categoria = v_viejo and user_id = auth.uid();
+  if exists (select 1 from public.categorias where nombre = v_nuevo and user_id = auth.uid()) then
+    delete from public.categorias where id = p_id;
+  else
+    update public.categorias set nombre = v_nuevo where id = p_id;
+  end if;
+end $$;
+
+create or replace function public.renombrar_medio(p_id uuid, p_nombre text)
+returns void language plpgsql security invoker set search_path = public as $$
+declare v_viejo text; v_saldo uuid; v_nuevo text := btrim(p_nombre);
+begin
+  if v_nuevo = '' then raise exception 'El nombre no puede quedar vacío'; end if;
+  select nombre, saldo_id into v_viejo, v_saldo from public.medios_pago where id = p_id and user_id = auth.uid();
+  if v_viejo is null or v_viejo = v_nuevo then return; end if;
+  update public.cuentas      set medio_pago = v_nuevo where medio_pago = v_viejo and user_id = auth.uid();
+  update public.vencimientos set medio_pago = v_nuevo where medio_pago = v_viejo and user_id = auth.uid();
+  if exists (select 1 from public.medios_pago where nombre = v_nuevo and user_id = auth.uid()) then
+    update public.medios_pago set saldo_id = coalesce(saldo_id, v_saldo) where nombre = v_nuevo and user_id = auth.uid();
+    delete from public.medios_pago where id = p_id;
+  else
+    update public.medios_pago set nombre = v_nuevo where id = p_id;
+  end if;
+end $$;
+
+-- Borrar: lo que lo usaba queda sin categoría / sin medio
+create or replace function public.borrar_categoria(p_id uuid)
+returns void language plpgsql security invoker set search_path = public as $$
+declare v_nombre text;
+begin
+  select nombre into v_nombre from public.categorias where id = p_id and user_id = auth.uid();
+  if v_nombre is null then return; end if;
+  update public.cuentas      set categoria = 'Otro' where categoria = v_nombre and user_id = auth.uid();
+  update public.vencimientos set categoria = null   where categoria = v_nombre and user_id = auth.uid();
+  delete from public.categorias where id = p_id;
+end $$;
+
+create or replace function public.borrar_medio(p_id uuid)
+returns void language plpgsql security invoker set search_path = public as $$
+declare v_nombre text;
+begin
+  select nombre into v_nombre from public.medios_pago where id = p_id and user_id = auth.uid();
+  if v_nombre is null then return; end if;
+  update public.cuentas      set medio_pago = null where medio_pago = v_nombre and user_id = auth.uid();
+  update public.vencimientos set medio_pago = null where medio_pago = v_nombre and user_id = auth.uid();
+  delete from public.medios_pago where id = p_id;
+end $$;
+
+revoke execute on function public.renombrar_categoria(uuid, text), public.renombrar_medio(uuid, text),
+                           public.borrar_categoria(uuid), public.borrar_medio(uuid) from public, anon;
+grant  execute on function public.renombrar_categoria(uuid, text), public.renombrar_medio(uuid, text),
+                           public.borrar_categoria(uuid), public.borrar_medio(uuid) to authenticated;

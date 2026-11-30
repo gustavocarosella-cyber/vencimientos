@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
 
@@ -68,13 +68,15 @@
         <div class="resumen">
           <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong><small id="r-pendiente-usd" class="usd"></small></div>
           <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong><small id="r-pagado-usd" class="usd"></small></div>
-          <div class="dato"><span>Liquidez</span><strong id="r-liquidez">—</strong><small id="r-liquidez-usd" class="usd"></small></div>
-          <div class="dato"><span>Queda</span><strong id="r-queda">—</strong><small id="r-queda-usd" class="usd"></small></div>
+          <div class="dato"><span id="r-liquidez-tit">Liquidez</span><strong id="r-liquidez">—</strong><small id="r-liquidez-usd" class="usd"></small></div>
+          <div class="dato"><span id="r-queda-tit">Queda</span><strong id="r-queda">—</strong><small id="r-queda-usd" class="usd"></small></div>
         </div>
+        <div class="filtros-activos" id="filtros-mes" hidden></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-mes"></select></label>
           <span class="flex"></span>
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
+          <button class="btn" data-filtrar="mes">⚲ Filtrar</button>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
           <button class="btn primario solo-pc" id="btn-pago-suelto">+ Pago único</button>
         </div>
@@ -91,9 +93,11 @@
         <div class="fijo">
         <button class="compacto" data-plegar aria-label="Mostrar totales y opciones"></button>
         <div class="resumen dos" id="resumen-cuentas"></div>
+        <div class="filtros-activos" id="filtros-cuentas" hidden></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
           <span class="flex"></span>
+          <button class="btn" data-filtrar="cuentas">⚲ Filtrar</button>
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
           <button class="btn primario solo-pc" id="btn-nueva-cuenta">+ Nueva</button>
         </div>
@@ -160,19 +164,13 @@
     <form method="dialog" id="form-cuenta">
       <h2 id="cuenta-titulo">Cuenta</h2>
       <label>Nombre <input name="nombre" required autocomplete="off" placeholder="Visa Banco Nación"></label>
-      <label>Categoría
-        <select name="categoria">
-          <option>Tarjeta</option><option>Servicio</option><option>Impuesto</option>
-          <option>Prepaga</option><option>Expensas</option><option>Alquiler</option>
-          <option>Seguro</option><option>Préstamo</option><option>Suscripción</option><option>Otro</option>
-        </select>
-      </label>
+      <label>Categoría <select name="categoria" data-lista="categorias"></select></label>
       <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
       <div class="fila">
         <label>Monto estimado $ <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
         <label>Monto estimado US$ <input name="monto_estimado_usd" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
       </div>
-      <label>Medio de pago <input name="medio_pago" autocomplete="off" placeholder="Homebanking, Mercado Pago, efectivo..."></label>
+      <label>Medio de pago <select name="medio_pago" data-lista="medios"></select></label>
       <label class="check"><input name="debito_automatico" type="checkbox"> Débito automático</label>
       <label>Email de facturación (alias) <input name="alias_email" type="email" autocomplete="off" placeholder="opcional"></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
@@ -220,18 +218,13 @@
       <label>Concepto <input name="nombre" required autocomplete="off" placeholder="Plomero, multa, regalo..."></label>
       <div class="fila">
         <label>Fecha <input name="fecha_vencimiento" type="date" required></label>
-        <label>Categoría
-          <select name="categoria">
-            <option>Otro</option><option>Hogar</option><option>Salud</option><option>Auto</option><option>Servicio</option>
-            <option>Impuesto</option><option>Educación</option><option>Regalo</option><option>Viaje</option><option>Trabajo</option>
-          </select>
-        </label>
+        <label>Categoría <select name="categoria" data-lista="categorias"></select></label>
       </div>
       <div class="fila">
         <label>Monto en pesos <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
         <label>Monto en dólares <input name="monto_usd" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
       </div>
-      <label>Medio de pago <input name="medio_pago" autocomplete="off" placeholder="Efectivo, Mercado Pago, tarjeta..."></label>
+      <label>Medio de pago <select name="medio_pago" data-lista="medios"></select></label>
       <label class="check"><input name="pagado" type="checkbox"> Ya está pagado</label>
       <label>Notas <input name="notas" autocomplete="off"></label>
       <div class="botones">
@@ -239,12 +232,61 @@
         <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
         <span class="flex"></span>
         <button class="btn peligro" value="borrar" id="suelto-borrar" formnovalidate>Eliminar</button>
+        <button class="btn" value="copiar" id="suelto-copiar" formnovalidate title="Crear una copia en otro mes">⧉ Copiar a otro mes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-filtro">
+    <form method="dialog" id="form-filtro">
+      <h2 id="filtro-titulo">Filtrar</h2>
+      <fieldset><legend>Medio de pago</legend><div class="opciones-filtro" id="filtro-medios"></div></fieldset>
+      <fieldset><legend>Categoría</legend><div class="opciones-filtro" id="filtro-categorias"></div></fieldset>
+      <fieldset><legend>Día de vencimiento</legend>
+        <div class="fila">
+          <label>Desde el día <input name="desde" type="number" min="1" max="31" inputmode="numeric" placeholder="1"></label>
+          <label>Hasta el día <input name="hasta" type="number" min="1" max="31" inputmode="numeric" placeholder="31"></label>
+        </div>
+      </fieldset>
+      <div class="botones">
+        <button class="btn primario" value="ok">Aplicar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="limpiar" formnovalidate>Quitar filtros</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-lista">
+    <form method="dialog" id="form-lista">
+      <h2 id="lista-titulo">Lista</h2>
+      <p class="ayuda-dlg" id="lista-ayuda"></p>
+      <div class="agregar-fila">
+        <input id="lista-nuevo" autocomplete="off" placeholder="Nombre nuevo">
+        <button class="btn primario" type="button" id="lista-agregar">Agregar</button>
+      </div>
+      <div class="lista-config" id="lista-items"></div>
+      <div class="botones">
+        <button class="btn primario" value="cerrar">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-copiar">
+    <form method="dialog" id="form-copiar">
+      <h2>Copiar a otro mes</h2>
+      <p class="ayuda-dlg" id="copiar-que"></p>
+      <label>Mes <input name="mes" type="month" required></label>
+      <p class="ayuda-dlg">Se crea pendiente, con el mismo día (o el último del mes si no existe).</p>
+      <div class="botones">
+        <button class="btn primario" value="ok">Copiar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
       </div>
     </form>
   </dialog>
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=22"></script>
+  <script type="module" src="app.js?v=23"></script>
 </body>
 </html>
