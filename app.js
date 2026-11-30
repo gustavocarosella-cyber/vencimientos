@@ -1,4 +1,5 @@
 // Vencimientos — PWA v1
+const VERSION = '12'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -148,6 +149,7 @@ function prepararSelectorOrden(lista, render) {
 const renderDe = (lista) => ({ mes: renderMes, cuentas: renderCuentas, saldos: renderSaldos }[lista]);
 
 function empezarReordenar(lista) {
+  document.body.classList.add('reordenando');
   if (document.body.classList.contains('plegado')) ponerPlegado(false);
   estado.reordenando = lista;
   const btn = $(`#reordenar-${lista}`);
@@ -158,6 +160,7 @@ function empezarReordenar(lista) {
 
 async function terminarReordenar(lista, guardar) {
   estado.reordenando = null;
+  document.body.classList.remove('reordenando');
   const btn = $(`#reordenar-${lista}`);
   btn.textContent = '↕ Reordenar'; btn.classList.remove('activo');
   $(`#orden-${lista}`).disabled = false;
@@ -579,6 +582,7 @@ async function editarSaldo(s) {
 
 // ---------------------------------------------------------------- pestañas
 function irATab(tab) {
+  cerrarMenu();
   if (estado.reordenando && estado.reordenando !== tab.replace('liquidez', 'saldos')) terminarReordenar(estado.reordenando, false);
   estado.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
@@ -716,13 +720,14 @@ function tablaSaldos() {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-exportar]');
   if (!b) return;
+  cerrarMenu();
   const lista = b.dataset.exportar === 'actual' ? { mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos' }[estado.tab] : b.dataset.exportar;
   const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos }[lista]();
   if (!tabla.filas.length) return toast('No hay nada para descargar en esta lista');
   const botones = document.querySelectorAll('[data-exportar]');
   botones.forEach((x) => (x.disabled = true));
   try {
-    const m = await import('./exportar.js');
+    const m = await import(`./exportar.js?v=${VERSION}`);
     await (b.dataset.formato === 'pdf' ? m.descargarPDF(tabla) : m.descargarExcel(tabla));
     toast('Descarga lista');
   } catch (err) {
@@ -770,6 +775,66 @@ document.addEventListener('click', (e) => {
   ponerPlegado(!document.body.classList.contains('plegado'));
 });
 document.body.classList.toggle('plegado', leerPref('plegado', '0') === '1');
+
+// ---------------------------------------------------------------- menú ⋮
+const menu = $('#menu'), btnMenu = $('#btn-menu');
+const NIVELES_LETRA = [0.85, 0.92, 1, 1.08, 1.16, 1.25];
+const NOMBRE_TAB = { mes: 'este mes', cuentas: 'las cuentas', liquidez: 'la liquidez' };
+const listaActual = () => ({ mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos' }[estado.tab]);
+
+function letraActual() { const z = parseFloat(leerPref('letra', '1')) || 1; return NIVELES_LETRA.includes(z) ? z : 1; }
+function ponerLetra(z) {
+  guardarPref('letra', String(z));
+  document.documentElement.style.zoom = z === 1 ? '' : String(z);
+  medirBarra();
+  const o = $('#letra-actual'); if (o) o.textContent = `${Math.round(z * 100)}%`;
+}
+
+function abrirMenu() {
+  const lista = listaActual(), actual = estado.orden[lista];
+  let html = '<div class="titulo-sec">Ordenar</div>' + OPCIONES_ORDEN[lista].map(([v, t]) =>
+    `<button class="opcion ${actual === v ? 'elegida' : ''}" role="menuitemradio" aria-checked="${actual === v}" data-menu-orden="${v}"><span class="marca">${actual === v ? '✓' : ''}</span>${t}</button>`).join('');
+  if (lista === 'mes') html += `<button class="opcion" role="menuitemcheckbox" aria-checked="${estado.agruparMes}" data-menu-agrupar><span class="marca">${estado.agruparMes ? '☑' : '☐'}</span>Pendientes arriba</button>`;
+  if (actual === 'personal') html += '<button class="opcion" role="menuitem" data-menu-reordenar><span class="marca">↕</span>Reordenar…</button>';
+  html += `<hr><div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
+    <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
+    <button class="opcion" role="menuitem" data-exportar="actual" data-formato="pdf"><span class="marca">⬇</span>PDF</button>
+    <hr><div class="titulo-sec">Tamaño de letra</div>
+    <div class="letra"><button class="btn chico" data-letra="-1" aria-label="Achicar letra">A−</button>
+      <output id="letra-actual">${Math.round(letraActual() * 100)}%</output>
+      <button class="btn chico" data-letra="1" aria-label="Agrandar letra">A+</button>
+      <button class="btn chico" data-letra="0">Normal</button></div>`;
+  menu.innerHTML = html;
+  menu.hidden = false;
+  btnMenu.setAttribute('aria-expanded', 'true');
+}
+function cerrarMenu() { if (!menu.hidden) { menu.hidden = true; btnMenu.setAttribute('aria-expanded', 'false'); } }
+
+btnMenu.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden ? abrirMenu() : cerrarMenu(); });
+menu.addEventListener('click', (e) => {
+  const lista = listaActual();
+  const o = e.target.closest('[data-menu-orden]');
+  if (o) {
+    const sel = $(`#orden-${lista}`);
+    sel.value = o.dataset.menuOrden;
+    sel.dispatchEvent(new Event('change'));
+    return cerrarMenu();
+  }
+  if (e.target.closest('[data-menu-agrupar]')) {
+    const cb = $('#agrupar-mes');
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event('change'));
+    return cerrarMenu();
+  }
+  if (e.target.closest('[data-menu-reordenar]')) { cerrarMenu(); return $(`#reordenar-${lista}`).click(); }
+  const l = e.target.closest('[data-letra]');
+  if (l) {
+    const paso = Number(l.dataset.letra), i = NIVELES_LETRA.indexOf(letraActual());
+    ponerLetra(paso === 0 ? 1 : NIVELES_LETRA.at(Math.min(NIVELES_LETRA.length - 1, Math.max(0, i + paso))));
+  }
+});
+document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btnMenu) cerrarMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

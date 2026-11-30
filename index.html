@@ -17,9 +17,12 @@
       try { p = localStorage.getItem('tema') || 'auto'; } catch (e) {}
       var oscuro = p === 'oscuro' || (p === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
       document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
+      var z = 1;
+      try { z = parseFloat(localStorage.getItem('letra')) || 1; } catch (e) {}
+      if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=12">
 </head>
 <body>
 
@@ -37,14 +40,23 @@
   <!-- ============ APP ============ -->
   <div id="vista-app" hidden>
     <header class="barra">
-      <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
-      <h1 id="titulo-mes">—</h1>
-      <div class="descargas-barra" aria-label="Descargar la pestaña actual">
-        <button class="descargar" data-exportar="actual" data-formato="xlsx" title="Descargar en Excel">⬇ Excel</button>
-        <button class="descargar" data-exportar="actual" data-formato="pdf" title="Descargar en PDF">⬇ PDF</button>
+      <div class="lado izq">
+        <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
       </div>
-      <button class="icono" data-mes="1" aria-label="Mes siguiente">›</button>
+      <h1 id="titulo-mes">—</h1>
+      <div class="lado der">
+        <div class="descargas-barra solo-pc" aria-label="Descargar la pestaña actual">
+          <button class="descargar" data-exportar="actual" data-formato="xlsx" title="Descargar en Excel">⬇ Excel</button>
+          <button class="descargar" data-exportar="actual" data-formato="pdf" title="Descargar en PDF">⬇ PDF</button>
+        </div>
+        <button class="icono-chico" id="btn-menu" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">⋮</button>
+        <button class="icono-chico solo-cel" id="btn-plegar" data-plegar aria-label="Ocultar o mostrar los totales">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 13.5l4-4 4 4"/></svg>
+        </button>
+        <button class="icono" data-mes="1" aria-label="Mes siguiente">›</button>
+      </div>
     </header>
+    <div id="menu" class="menu" role="menu" hidden></div>
 
     <main>
       <!-- MES -->
@@ -63,7 +75,6 @@
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
         </div>
-        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-mes" class="lista"></div>
         <div id="mes-vacio" class="vacio" hidden>
@@ -83,7 +94,6 @@
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nueva-cuenta">+ Nueva</button>
         </div>
-        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-cuentas" class="lista"></div>
       </section>
@@ -99,7 +109,6 @@
           <button class="btn" id="reordenar-saldos" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nuevo-saldo">+ Nuevo</button>
         </div>
-        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
@@ -214,6 +223,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js"></script>
+  <script type="module" src="app.js?v=12"></script>
 </body>
 </html>
