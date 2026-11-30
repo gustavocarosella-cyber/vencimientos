@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
 
@@ -76,7 +76,7 @@
           <span class="flex"></span>
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
-          <button class="btn primario solo-pc" id="btn-pago-suelto">+ Pago suelto</button>
+          <button class="btn primario solo-pc" id="btn-pago-suelto">+ Pago aislado</button>
         </div>
         </div>
         <div id="lista-mes" class="lista"></div>
@@ -216,7 +216,7 @@
 
   <dialog id="dlg-suelto">
     <form method="dialog" id="form-suelto">
-      <h2 id="suelto-titulo">Pago suelto</h2>
+      <h2 id="suelto-titulo">Pago aislado</h2>
       <label>Concepto <input name="nombre" required autocomplete="off" placeholder="Plomero, multa, regalo..."></label>
       <div class="fila">
         <label>Fecha <input name="fecha_vencimiento" type="date" required></label>
@@ -245,6 +245,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=20"></script>
+  <script type="module" src="app.js?v=21"></script>
 </body>
 </html>

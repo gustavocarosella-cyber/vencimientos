@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '20'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '21'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -277,7 +277,7 @@ function itemVenc(v, flechas = '') {
   if (v.estado === 'debitado') chips.push('<span class="chip verde">debitado</span>');
   else if (c.debito_automatico && !hecho) chips.push('<span class="chip">débito auto</span>');
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
-  if (!v.cuenta_id) chips.push('<span class="chip suelto">suelto</span>');
+  if (!v.cuenta_id) chips.push('<span class="chip suelto">aislado</span>');
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
   const m = montoHTML(v.monto, v.monto_usd);
   return `
@@ -401,7 +401,7 @@ async function editarVenc(id) {
 async function editarSuelto(v) {
   const dlg = $('#dlg-suelto'), f = $('#form-suelto');
   f.reset();
-  $('#suelto-titulo').textContent = v ? 'Pago suelto' : 'Nuevo pago suelto';
+  $('#suelto-titulo').textContent = v ? 'Pago aislado' : 'Nuevo pago aislado';
   $('#suelto-borrar').hidden = !v;
   const hoyIso = iso(hoy());
   const enEsteMes = iso(primerDia(hoy())) === iso(estado.periodo);
@@ -416,7 +416,7 @@ async function editarSuelto(v) {
   setTimeout(() => f.nombre.focus(), 50);
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
-    if (!confirm(`¿Eliminar el pago suelto "${v.nombre}"?`)) return;
+    if (!confirm(`¿Eliminar el pago aislado "${v.nombre}"?`)) return;
     const { error } = await sb.from('vencimientos').delete().eq('id', v.id);
     if (error) return fallo(error, 'eliminar');
     return cargarMes();
@@ -441,7 +441,7 @@ async function editarSuelto(v) {
     : await sb.from('vencimientos').insert({ ...datos, origen: 'manual' });
   if (error) return fallo(error);
   if (datos.periodo !== iso(estado.periodo)) toast(`Guardado en ${MESES[Number(fecha.slice(5, 7)) - 1]} ${fecha.slice(0, 4)}`);
-  else toast(v ? 'Pago suelto actualizado' : 'Pago suelto agregado');
+  else toast(v ? 'Pago aislado actualizado' : 'Pago aislado agregado');
   await cargarMes();
 }
 $('#btn-pago-suelto').addEventListener('click', () => editarSuelto(null));
@@ -744,7 +744,7 @@ function tablaMes() {
       { titulo: 'Estado', tipo: 'estado', ancho: 13 }, { titulo: 'Pagado el', tipo: 'fecha', ancho: 13 },
       { titulo: 'Notas', tipo: 'texto', ancho: 24 },
     ],
-    filas: vs.map((v) => [v.fecha_vencimiento, (v.cuentas?.nombre ?? v.nombre ?? '') + (v.cuenta_id ? '' : ' (suelto)'), v.cuentas?.categoria ?? v.categoria ?? '', v.cuentas?.medio_pago ?? v.medio_pago ?? '',
+    filas: vs.map((v) => [v.fecha_vencimiento, (v.cuentas?.nombre ?? v.nombre ?? '') + (v.cuenta_id ? '' : ' (aislado)'), v.cuentas?.categoria ?? v.categoria ?? '', v.cuentas?.medio_pago ?? v.medio_pago ?? '',
       num(v.monto), num(v.monto_usd), claseVenc(v) === 'vencido' ? 'Vencido' : ESTADOS[v.estado] ?? v.estado, v.fecha_pago, v.notas ?? '']),
     totales: [
       [null, 'Por pagar', null, null, fA, fU, null, null, null],
@@ -968,7 +968,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu
 const fab = $('#fab');
 const modoFab = () => (leerPref('fab', 'ocultar') === 'achicar' ? 'achicar' : 'ocultar');
 const ACCIONES_FAB = {
-  mes: ['Pago suelto', () => editarSuelto(null)],
+  mes: ['Pago aislado', () => editarSuelto(null)],
   cuentas: ['Nueva cuenta', () => editarCuenta(null)],
   liquidez: ['Nuevo saldo', () => editarSaldo(null)],
 };
