@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '16'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '17'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -897,10 +897,15 @@ function abrirMenu() {
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="pdf"><span class="marca">⬇</span>PDF</button>
     <hr><div class="titulo-sec">Configuración</div>
-    <div class="sub-sec">Botón + en el celular</div>
+    <div class="sub-sec">Tema</div>
+    ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
+      const sel = leerPref('tema', 'auto') === k;
+      return `<button class="opcion ${sel ? 'elegida' : ''}" role="menuitemradio" aria-checked="${sel}" data-menu-tema="${k}"><span class="marca">${sel ? '✓' : ''}</span>${t}</button>`;
+    }).join('')}
+    <div class="sub-sec solo-cel-bloque">Botón + en el celular</div>
     ${[['ocultar', 'Se oculta al bajar'], ['achicar', 'Se achica al bajar']].map(([k, t]) => {
       const sel = modoFab() === k;
-      return `<button class="opcion ${sel ? 'elegida' : ''}" role="menuitemradio" aria-checked="${sel}" data-menu-fab="${k}"><span class="marca">${sel ? '✓' : ''}</span>${t}</button>`;
+      return `<button class="opcion solo-cel-bloque ${sel ? 'elegida' : ''}" role="menuitemradio" aria-checked="${sel}" data-menu-fab="${k}"><span class="marca">${sel ? '✓' : ''}</span>${t}</button>`;
     }).join('')}
     <div class="sub-sec">Tamaño de letra</div>
     <div class="letra"><button class="btn chico" data-letra="-1" aria-label="Achicar letra">A−</button>
@@ -933,6 +938,8 @@ menu.addEventListener('click', (e) => {
     cb.dispatchEvent(new Event('change'));
     return abrirMenu();
   }
+  const tm = e.target.closest('[data-menu-tema]');
+  if (tm) { guardarPref('tema', tm.dataset.menuTema); aplicarTema(); return abrirMenu(); }
   const fb = e.target.closest('[data-menu-fab]');
   if (fb) { guardarPref('fab', fb.dataset.menuFab); actualizarFab(); return abrirMenu(); }
   if (e.target.closest('[data-menu-reordenar]')) { cerrarMenu(); return $(`#reordenar-${lista}`).click(); }
@@ -996,14 +1003,7 @@ function aplicarTema() {
   const oscuro = pref === 'oscuro' || (pref === 'auto' && consultaOscuro.matches);
   document.documentElement.dataset.tema = oscuro ? 'oscuro' : 'claro';
   document.querySelector('meta[name="theme-color"]').setAttribute('content', oscuro ? '#1d2a3a' : '#1f3a5f');
-  document.querySelectorAll('#selector-tema [data-tema]').forEach((b) => b.classList.toggle('activo', b.dataset.tema === pref));
 }
-$('#selector-tema').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-tema]');
-  if (!b) return;
-  guardarPref('tema', b.dataset.tema);
-  aplicarTema();
-});
 consultaOscuro.addEventListener('change', aplicarTema); // en "Automático", sigue al sistema
 aplicarTema();
 

@@ -290,3 +290,6 @@ body.plegado #btn-plegar svg { transform: rotate(180deg); }
 
 /* En Cuentas y Liquidez la barra muestra el nombre de la pestaña: sin flechas de mes (se guarda su lugar para centrar el título) */
 body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [data-mes] { visibility: hidden; }
+
+/* Opciones del menú que solo aplican al celular */
+@media (min-width: 701px) { .menu .solo-cel-bloque { display: none; } }
