@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '19'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '20'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -220,7 +220,6 @@ $('#form-login').addEventListener('submit', async (e) => {
   if (error) $('#login-error').textContent = 'Email o contraseña incorrectos.';
 });
 
-$('#btn-salir').addEventListener('click', () => sb.auth.signOut());
 
 async function entrar() {
   $('#vista-login').hidden = true;
@@ -912,6 +911,7 @@ function abrirMenu() {
       <output id="letra-actual">${Math.round(letraActual() * 100)}%</output>
       <button class="btn chico" data-letra="1" aria-label="Agrandar letra">A+</button>
       <button class="btn chico" data-letra="0">Normal</button></div>
+    <hr><button class="opcion salir" role="menuitem" data-menu-salir><span class="marca">⎋</span>Cerrar sesión</button>
     <div class="version">Vencimientos GLC · versión ${VERSION}</div>`;
   const scroll = menu.hidden ? 0 : menu.scrollTop;
   menu.innerHTML = html;
@@ -938,6 +938,11 @@ menu.addEventListener('click', (e) => {
     cb.checked = !cb.checked;
     cb.dispatchEvent(new Event('change'));
     return abrirMenu();
+  }
+  if (e.target.closest('[data-menu-salir]')) {
+    cerrarMenu();
+    if (confirm('¿Cerrar sesión?\nPara volver a entrar vas a necesitar tu email y contraseña.')) sb.auth.signOut();
+    return;
   }
   const tm = e.target.closest('[data-menu-tema]');
   if (tm) { guardarPref('tema', tm.dataset.menuTema); aplicarTema(); return abrirMenu(); }
