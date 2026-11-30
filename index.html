@@ -39,12 +39,17 @@
     <header class="barra">
       <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
       <h1 id="titulo-mes">—</h1>
+      <div class="descargas-barra" aria-label="Descargar la pestaña actual">
+        <button class="descargar" data-exportar="actual" data-formato="xlsx" title="Descargar en Excel">⬇ Excel</button>
+        <button class="descargar" data-exportar="actual" data-formato="pdf" title="Descargar en PDF">⬇ PDF</button>
+      </div>
       <button class="icono" data-mes="1" aria-label="Mes siguiente">›</button>
     </header>
 
     <main>
       <!-- MES -->
       <section id="tab-mes" class="tab">
+        <div class="fijo">
         <div class="resumen">
           <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong><small id="r-pendiente-usd" class="usd"></small></div>
           <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong><small id="r-pagado-usd" class="usd"></small></div>
@@ -57,7 +62,7 @@
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
         </div>
-        <div class="descargas"><span>Descargar</span><button class="btn chico" data-exportar="mes" data-formato="xlsx">⬇ Excel</button><button class="btn chico" data-exportar="mes" data-formato="pdf">⬇ PDF</button></div>
+        </div>
         <div id="lista-mes" class="lista"></div>
         <div id="mes-vacio" class="vacio" hidden>
           <p>Este mes todavía no tiene vencimientos.</p>
@@ -67,6 +72,7 @@
 
       <!-- CUENTAS -->
       <section id="tab-cuentas" class="tab" hidden>
+        <div class="fijo">
         <div class="resumen dos" id="resumen-cuentas"></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
@@ -74,12 +80,13 @@
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nueva-cuenta">+ Nueva</button>
         </div>
-        <div class="descargas"><span>Descargar</span><button class="btn chico" data-exportar="cuentas" data-formato="xlsx">⬇ Excel</button><button class="btn chico" data-exportar="cuentas" data-formato="pdf">⬇ PDF</button></div>
+        </div>
         <div id="lista-cuentas" class="lista"></div>
       </section>
 
       <!-- LIQUIDEZ -->
       <section id="tab-liquidez" class="tab" hidden>
+        <div class="fijo">
         <div class="resumen dos" id="resumen-saldos"></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-saldos"></select></label>
@@ -87,7 +94,7 @@
           <button class="btn" id="reordenar-saldos" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nuevo-saldo">+ Nuevo</button>
         </div>
-        <div class="descargas"><span>Descargar</span><button class="btn chico" data-exportar="saldos" data-formato="xlsx">⬇ Excel</button><button class="btn chico" data-exportar="saldos" data-formato="pdf">⬇ PDF</button></div>
+        </div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
         <div class="ajustes">

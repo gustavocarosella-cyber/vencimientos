@@ -712,7 +712,8 @@ function tablaSaldos() {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-exportar]');
   if (!b) return;
-  const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos }[b.dataset.exportar]();
+  const lista = b.dataset.exportar === 'actual' ? { mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos' }[estado.tab] : b.dataset.exportar;
+  const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos }[lista]();
   if (!tabla.filas.length) return toast('No hay nada para descargar en esta lista');
   const botones = document.querySelectorAll('[data-exportar]');
   botones.forEach((x) => (x.disabled = true));
@@ -726,6 +727,17 @@ document.addEventListener('click', async (e) => {
     botones.forEach((x) => (x.disabled = false));
   }
 });
+
+// ---------------------------------------------------------------- cabecera fija
+// La altura real de la barra azul (cambia con el tamaño de pantalla) para que los totales queden justo debajo
+const barra = $('.barra');
+const medirBarra = () => document.documentElement.style.setProperty('--alto-barra', `${barra.offsetHeight}px`);
+new ResizeObserver(medirBarra).observe(barra);
+medirBarra();
+// Sombra suave cuando la lista pasa por debajo de los totales
+window.addEventListener('scroll', () => {
+  document.querySelectorAll('.tab:not([hidden]) .fijo').forEach((f) => f.classList.toggle('con-sombra', window.scrollY > 4));
+}, { passive: true });
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

@@ -173,3 +173,23 @@ label.orden input[type=checkbox] { width: 18px; height: 18px; }
 .descargas span { font-size: 13px; color: var(--gris); margin-right: 2px; }
 .btn.chico { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
 .btn.chico:disabled { opacity: .5; cursor: wait; }
+
+/* Descargas en la barra azul */
+.descargas-barra { display: flex; gap: 6px; margin-right: 2px; }
+.descargar { background: rgba(255,255,255,.12); color: inherit; border: 1px solid rgba(255,255,255,.28);
+  border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.descargar:hover { background: rgba(255,255,255,.22); }
+.descargar:disabled { opacity: .5; cursor: wait; }
+:root[data-tema="oscuro"] .descargar { background: rgba(255,255,255,.06); border-color: var(--borde); }
+@media (max-width: 480px) {
+  .barra { gap: 4px; padding-left: 6px; padding-right: 6px; }
+  .barra h1 { font-size: 16px; }
+  .icono { width: 36px; }
+  .descargar { padding: 6px 7px; font-size: 12px; }
+}
+
+/* Totales y fila de ordenar fijos al desplazarse */
+.fijo { position: sticky; top: var(--alto-barra, 60px); z-index: 4; background: var(--fondo);
+  margin: -12px -12px 8px; padding: 12px 12px 2px; }
+.fijo .acciones { margin-bottom: 8px; }
+.fijo.con-sombra { box-shadow: 0 6px 10px -8px rgba(0,0,0,.35); border-bottom: 1px solid var(--borde); }
