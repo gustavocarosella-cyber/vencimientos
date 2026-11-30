@@ -410,7 +410,8 @@ function datoHTML(titulo, ars, usd, nota = '') {
   return `<div class="dato"><span>${esc(titulo)}</span><strong>${pesos.format(ars)}</strong>` +
     `<small class="usd">${fmtUSD(usd)}</small>${nota ? `<small class="nota">${esc(nota)}</small>` : ''}</div>`;
 }
-const sumar = (arr, campo) => arr.reduce((a, x) => a + (Number(x[campo]) || 0), 0);
+const redondear = (n) => Math.round(n * 100) / 100;
+const sumar = (arr, campo) => redondear(arr.reduce((a, x) => a + (Number(x[campo]) || 0), 0));
 
 // ---------------------------------------------------------------- vista CUENTAS
 function renderCuentas() {
@@ -597,6 +598,116 @@ $('#agrupar-mes').addEventListener('change', (e) => {
 });
 prepararSelectorOrden('cuentas', () => { renderCuentas(); renderMes(); });
 prepararSelectorOrden('saldos', () => renderSaldos());
+
+// ---------------------------------------------------------------- exportar a Excel / PDF
+const ESTADOS = { pendiente: 'Pendiente', pagado: 'Pagado', debitado: 'Debitado', a_revisar: 'A revisar' };
+const TIPOS_SALDO = { banco: 'Banco', efectivo: 'Efectivo', billetera: 'Billetera virtual', otro: 'Otro' };
+const siNo = (b) => (b ? 'Sí' : 'No');
+const num = (n) => (n == null || n === '' ? null : Number(n));
+const nombreMes = () => `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
+const totalesTexto = (ars, usd) => `${pesos.format(ars)}  ·  ${fmtUSD(usd)}`.replace(/\u00a0/g, ' ');
+
+function tablaMes() {
+  const ord = ordenar('mes', estado.vencimientos);
+  const esHecho = (v) => v.estado === 'pagado' || v.estado === 'debitado';
+  const vs = estado.agruparMes ? [...ord.filter((v) => !esHecho(v)), ...ord.filter(esHecho)] : ord;
+  const pend = vs.filter((v) => !esHecho(v)), hechos = vs.filter(esHecho);
+  const suman = estado.saldos.filter((s) => s.incluir_en_liquidez);
+  const liq = (m) => redondear(suman.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
+  const fA = sumar(pend, 'monto'), fU = sumar(pend, 'monto_usd');
+  return {
+    titulo: `Vencimientos — ${nombreMes()}`,
+    subtitulo: `${vs.length} vencimientos · ${pend.length} por pagar · ${hechos.length} pagados`,
+    archivo: `Vencimientos GLC - Mes ${iso(estado.periodo).slice(0, 7)}`,
+    hoja: nombreMes(), horizontal: true,
+    resumen: [
+      ['Falta pagar', totalesTexto(fA, fU)],
+      ['Pagado', totalesTexto(sumar(hechos, 'monto'), sumar(hechos, 'monto_usd'))],
+      ['Liquidez', totalesTexto(liq('ARS'), liq('USD'))],
+      ['Queda', totalesTexto(liq('ARS') - fA, liq('USD') - fU)],
+    ],
+    columnas: [
+      { titulo: 'Vence', tipo: 'fecha', ancho: 12 }, { titulo: 'Cuenta', tipo: 'texto', ancho: 28 },
+      { titulo: 'Categoría', tipo: 'texto', ancho: 14 }, { titulo: 'Medio de pago', tipo: 'texto', ancho: 30 },
+      { titulo: 'Monto $', tipo: 'pesos', ancho: 18 }, { titulo: 'Monto US$', tipo: 'usd', ancho: 14 },
+      { titulo: 'Estado', tipo: 'texto', ancho: 11 }, { titulo: 'Pagado el', tipo: 'fecha', ancho: 12 },
+      { titulo: 'Notas', tipo: 'texto', ancho: 24 },
+    ],
+    filas: vs.map((v) => [v.fecha_vencimiento, v.cuentas?.nombre ?? '', v.cuentas?.categoria ?? '', v.cuentas?.medio_pago ?? '',
+      num(v.monto), num(v.monto_usd), ESTADOS[v.estado] ?? v.estado, v.fecha_pago, v.notas ?? '']),
+    totales: [
+      [null, 'Por pagar', null, null, fA, fU, null, null, null],
+      [null, 'Pagado', null, null, sumar(hechos, 'monto'), sumar(hechos, 'monto_usd'), null, null, null],
+      [null, 'Total del mes', null, null, sumar(vs, 'monto'), sumar(vs, 'monto_usd'), null, null, null],
+    ],
+  };
+}
+
+function tablaCuentas() {
+  const vista = ordenar('cuentas', estado.cuentas), act = vista.filter((c) => c.activa);
+  return {
+    titulo: 'Cuentas',
+    subtitulo: `${vista.length} cuentas · ${act.length} activas · al ${iso(hoy()).split('-').reverse().join('/')}`,
+    archivo: `Vencimientos GLC - Cuentas ${iso(hoy())}`, hoja: 'Cuentas', horizontal: true,
+    resumen: [['Total estimado por mes (activas)', totalesTexto(sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'))]],
+    columnas: [
+      { titulo: 'Cuenta', tipo: 'texto', ancho: 28 }, { titulo: 'Categoría', tipo: 'texto', ancho: 14 },
+      { titulo: 'Día de vto.', tipo: 'numero', ancho: 10 }, { titulo: 'Monto est. $', tipo: 'pesos', ancho: 18 },
+      { titulo: 'Monto est. US$', tipo: 'usd', ancho: 14 }, { titulo: 'Medio de pago', tipo: 'texto', ancho: 30 },
+      { titulo: 'Débito aut.', tipo: 'texto', ancho: 10 }, { titulo: 'Activa', tipo: 'texto', ancho: 8 },
+      { titulo: 'Notas', tipo: 'texto', ancho: 24 },
+    ],
+    filas: vista.map((c) => [c.nombre, c.categoria, c.dia_vencimiento, num(c.monto_estimado), num(c.monto_estimado_usd),
+      c.medio_pago ?? '', siNo(c.debito_automatico), siNo(c.activa), c.notas ?? '']),
+    totales: [[ 'Total activas', null, null, sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'), null, null, null, null ]],
+  };
+}
+
+function tablaSaldos() {
+  const vista = ordenar('saldos', estado.saldos);
+  const tot = (arr, m) => redondear(arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
+  const suman = vista.filter((s) => s.incluir_en_liquidez), noSuman = vista.filter((s) => !s.incluir_en_liquidez);
+  const totales = [['Disponible (suman)', null, null, tot(suman, 'ARS'), tot(suman, 'USD'), null, null]];
+  if (noSuman.length) totales.push(['No suman', null, null, tot(noSuman, 'ARS'), tot(noSuman, 'USD'), null, null]);
+  totales.push(['Total general', null, null, tot(vista, 'ARS'), tot(vista, 'USD'), null, null]);
+  return {
+    titulo: 'Liquidez',
+    subtitulo: `${vista.length} saldos · al ${iso(hoy()).split('-').reverse().join('/')}`,
+    archivo: `Vencimientos GLC - Liquidez ${iso(hoy())}`, hoja: 'Liquidez', horizontal: false,
+    resumen: [['Disponible', totalesTexto(tot(suman, 'ARS'), tot(suman, 'USD'))],
+              ['Total general', totalesTexto(tot(vista, 'ARS'), tot(vista, 'USD'))]],
+    columnas: [
+      { titulo: 'Nombre', tipo: 'texto', ancho: 26 }, { titulo: 'Tipo', tipo: 'texto', ancho: 16 },
+      { titulo: 'Moneda', tipo: 'texto', ancho: 8 }, { titulo: 'Saldo $', tipo: 'pesos', ancho: 18 },
+      { titulo: 'Saldo US$', tipo: 'usd', ancho: 14 }, { titulo: 'Suma a liquidez', tipo: 'texto', ancho: 14 },
+      { titulo: 'Actualizado', tipo: 'fecha', ancho: 12 },
+    ],
+    filas: vista.map((s) => {
+      const usd = s.moneda === 'USD';
+      return [s.nombre, TIPOS_SALDO[s.tipo] ?? s.tipo, usd ? 'US$' : '$', usd ? null : num(s.saldo), usd ? num(s.saldo) : null,
+        siNo(s.incluir_en_liquidez), s.actualizado_en ? iso(new Date(s.actualizado_en)) : null];
+    }),
+    totales,
+  };
+}
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-exportar]');
+  if (!b) return;
+  const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos }[b.dataset.exportar]();
+  if (!tabla.filas.length) return toast('No hay nada para descargar en esta lista');
+  const botones = document.querySelectorAll('[data-exportar]');
+  botones.forEach((x) => (x.disabled = true));
+  try {
+    const m = await import('./exportar.js');
+    await (b.dataset.formato === 'pdf' ? m.descargarPDF(tabla) : m.descargarExcel(tabla));
+    toast('Descarga lista');
+  } catch (err) {
+    fallo(err, 'generar el archivo');
+  } finally {
+    botones.forEach((x) => (x.disabled = false));
+  }
+});
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

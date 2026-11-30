@@ -167,3 +167,9 @@ label.orden input[type=checkbox] { width: 18px; height: 18px; }
 .resumen.dos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .resumen:empty { display: none; }
 .dato .nota { display: block; font-size: 11.5px; color: var(--gris); margin-top: 2px; }
+
+/* Descargas */
+.descargas { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: -4px 0 10px; }
+.descargas span { font-size: 13px; color: var(--gris); margin-right: 2px; }
+.btn.chico { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+.btn.chico:disabled { opacity: .5; cursor: wait; }

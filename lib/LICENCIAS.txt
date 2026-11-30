@@ -1,0 +1,5 @@
+Librerías incluidas para exportar a Excel y PDF (se cargan solo al descargar):
+
+- jsPDF 2.5.2 — MIT — https://github.com/parallax/jsPDF
+- jspdf-autotable 3.8.4 — MIT — https://github.com/simonbengtsson/jsPDF-AutoTable
+- SheetJS (xlsx) 0.18.5, versión mini — Apache 2.0 — https://sheetjs.com
