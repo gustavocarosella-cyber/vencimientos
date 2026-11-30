@@ -293,3 +293,9 @@ body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [da
 
 /* Opciones del menú que solo aplican al celular */
 @media (min-width: 701px) { .menu .solo-cel-bloque { display: none; } }
+
+/* Barra: ⋮ a la izquierda, ‹ mes › centrado con ancho fijo (las flechas no se mueven), ocultar/descargas a la derecha */
+.nav-mes { display: flex; align-items: center; gap: 2px; }
+.barra h1 { width: 9.4em; overflow: hidden; text-overflow: ellipsis; }
+.lado.izq { padding-left: 2px; }
+.lado.der { padding-right: 2px; }

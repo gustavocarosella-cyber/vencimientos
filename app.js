@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '17'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '18'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
