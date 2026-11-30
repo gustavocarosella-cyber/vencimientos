@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '18'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '19'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -911,7 +911,8 @@ function abrirMenu() {
     <div class="letra"><button class="btn chico" data-letra="-1" aria-label="Achicar letra">A−</button>
       <output id="letra-actual">${Math.round(letraActual() * 100)}%</output>
       <button class="btn chico" data-letra="1" aria-label="Agrandar letra">A+</button>
-      <button class="btn chico" data-letra="0">Normal</button></div>`;
+      <button class="btn chico" data-letra="0">Normal</button></div>
+    <div class="version">Vencimientos GLC · versión ${VERSION}</div>`;
   const scroll = menu.hidden ? 0 : menu.scrollTop;
   menu.innerHTML = html;
   const r = btnMenu.getBoundingClientRect();
@@ -1009,5 +1010,18 @@ aplicarTema();
 
 // ---------------------------------------------------------------- PWA
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));
+  // Actualización automática: cuando se instala una versión nueva, la app se recarga sola
+  // (si hay un formulario abierto, avisa en lugar de recargar para no perder lo que se está cargando)
+  let controlador = navigator.serviceWorker.controller, recargando = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!controlador) { controlador = navigator.serviceWorker.controller; return; } // primera instalación: nada que recargar
+    if (recargando) return;
+    if (document.querySelector('dialog[open]')) { toast('Hay una versión nueva: cerrá y volvé a abrir la app'); return; }
+    recargando = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // buscar versión nueva cada vez que se vuelve a la app
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch((e) => console.warn('Service worker:', e));
 }

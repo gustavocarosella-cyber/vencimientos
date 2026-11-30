@@ -299,3 +299,4 @@ body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [da
 .barra h1 { width: 9.4em; overflow: hidden; text-overflow: ellipsis; }
 .lado.izq { padding-left: 2px; }
 .lado.der { padding-right: 2px; }
+.menu .version { font-size: 11.5px; color: var(--gris); text-align: center; padding: 8px 16px 6px; border-top: 1px solid var(--borde); margin-top: 6px; }
