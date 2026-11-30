@@ -287,3 +287,6 @@ body.plegado #btn-plegar svg { transform: rotate(180deg); }
 #titulo-mes.desde-der { animation: desde-der .22s cubic-bezier(.2, 0, 0, 1); }
 #titulo-mes.desde-izq { animation: desde-izq .22s cubic-bezier(.2, 0, 0, 1); }
 @media (prefers-reduced-motion: reduce) { #titulo-mes.desde-der, #titulo-mes.desde-izq { animation: none; } }
+
+/* En Cuentas y Liquidez la barra muestra el nombre de la pestaña: sin flechas de mes (se guarda su lugar para centrar el título) */
+body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [data-mes] { visibility: hidden; }

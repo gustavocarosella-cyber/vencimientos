@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '15'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '16'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -236,7 +236,7 @@ async function entrar() {
 
 // ---------------------------------------------------------------- carga de datos
 async function cargarMes() {
-  $('#titulo-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
+  actualizarTitulo();
   const { data, error } = await sb.from('vencimientos')
     .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes)')
     .eq('periodo', iso(estado.periodo))
@@ -471,7 +471,7 @@ document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click
   const barraMes = $('.barra');
   let x0 = null, y0 = null, t0 = 0;
   barraMes.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1) { x0 = null; return; }
+    if (e.touches.length !== 1 || estado.tab !== 'mes') { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
   }, { passive: true });
   barraMes.addEventListener('touchend', (e) => {
@@ -484,7 +484,7 @@ document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click
   let acumulado = 0, espera = 0;
   barraMes.addEventListener('wheel', (e) => {
     const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
-    if (!dx) return;
+    if (!dx || estado.tab !== 'mes') return;
     e.preventDefault();
     if (Date.now() < espera) return;
     acumulado += dx;
@@ -667,6 +667,15 @@ async function editarSaldo(s) {
 }
 
 // ---------------------------------------------------------------- pestañas
+// Título de la barra: el mes en la pestaña Mes; el nombre de la pestaña en las otras
+function actualizarTitulo() {
+  const t = estado.tab || 'mes';
+  $('#titulo-mes').textContent = t === 'mes'
+    ? `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`
+    : { cuentas: 'Cuentas', liquidez: 'Liquidez' }[t];
+  document.body.dataset.tab = t;
+}
+
 function irATab(tab) {
   cerrarMenu();
   queueMicrotask(actualizarFab);
@@ -674,6 +683,7 @@ function irATab(tab) {
   estado.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('activa', b.dataset.tab === tab));
+  actualizarTitulo();
 }
 document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => irATab(b.dataset.tab)));
 
