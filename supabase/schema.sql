@@ -299,9 +299,11 @@ begin
                    tg_table_schema, tg_table_name)
       into new.orden using new.user_id;
   end if;
-  if tg_table_name = 'cuentas' and new.orden_mes is null then
-    select coalesce(max(orden_mes), 0) + 1 into new.orden_mes
-      from public.cuentas where user_id = new.user_id;
+  if tg_table_name = 'cuentas' then  -- anidado: en saldos no existe orden_mes
+    if new.orden_mes is null then
+      select coalesce(max(orden_mes), 0) + 1 into new.orden_mes
+        from public.cuentas where user_id = new.user_id;
+    end if;
   end if;
   return new;
 end;
