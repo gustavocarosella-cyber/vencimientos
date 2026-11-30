@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '14'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '15'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -454,12 +454,47 @@ $('#btn-generar').addEventListener('click', async () => {
   await cargarMes();
 });
 
-document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click', () => {
+function cambiarMes(paso) {
   if (estado.reordenando === 'mes') terminarReordenar('mes', false);
-  estado.periodo = sumarMeses(estado.periodo, Number(b.dataset.mes));
+  estado.periodo = sumarMeses(estado.periodo, paso);
   irATab('mes');
   cargarMes();
-}));
+  const t = $('#titulo-mes');
+  t.classList.remove('desde-der', 'desde-izq');
+  void t.offsetWidth; // reinicia la animación
+  t.classList.add(paso > 0 ? 'desde-der' : 'desde-izq');
+}
+document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click', () => cambiarMes(Number(b.dataset.mes))));
+
+// Deslizar sobre la barra azul cambia de mes: hacia la izquierda = siguiente, hacia la derecha = anterior
+(() => {
+  const barraMes = $('.barra');
+  let x0 = null, y0 = null, t0 = 0;
+  barraMes.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { x0 = null; return; }
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
+  }, { passive: true });
+  barraMes.addEventListener('touchend', (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) >= 50 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - t0 < 800) cambiarMes(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  // PC: desplazamiento horizontal del touchpad (o Shift + rueda)
+  let acumulado = 0, espera = 0;
+  barraMes.addEventListener('wheel', (e) => {
+    const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
+    if (!dx) return;
+    e.preventDefault();
+    if (Date.now() < espera) return;
+    acumulado += dx;
+    if (Math.abs(acumulado) >= 60) {
+      cambiarMes(acumulado > 0 ? 1 : -1);
+      acumulado = 0;
+      espera = Date.now() + 450; // un mes por gesto
+    }
+  }, { passive: false });
+})();
 
 // Tarjeta de total: pesos grande, dólares abajo
 function datoHTML(titulo, ars, usd, nota = '') {
