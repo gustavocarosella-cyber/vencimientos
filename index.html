@@ -50,6 +50,7 @@
       <!-- MES -->
       <section id="tab-mes" class="tab">
         <div class="fijo">
+        <button class="compacto" data-plegar aria-label="Mostrar totales y opciones"></button>
         <div class="resumen">
           <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong><small id="r-pendiente-usd" class="usd"></small></div>
           <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong><small id="r-pagado-usd" class="usd"></small></div>
@@ -62,6 +63,7 @@
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
         </div>
+        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-mes" class="lista"></div>
         <div id="mes-vacio" class="vacio" hidden>
@@ -73,6 +75,7 @@
       <!-- CUENTAS -->
       <section id="tab-cuentas" class="tab" hidden>
         <div class="fijo">
+        <button class="compacto" data-plegar aria-label="Mostrar totales y opciones"></button>
         <div class="resumen dos" id="resumen-cuentas"></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
@@ -80,6 +83,7 @@
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nueva-cuenta">+ Nueva</button>
         </div>
+        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-cuentas" class="lista"></div>
       </section>
@@ -87,6 +91,7 @@
       <!-- LIQUIDEZ -->
       <section id="tab-liquidez" class="tab" hidden>
         <div class="fijo">
+        <button class="compacto" data-plegar aria-label="Mostrar totales y opciones"></button>
         <div class="resumen dos" id="resumen-saldos"></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-saldos"></select></label>
@@ -94,6 +99,7 @@
           <button class="btn" id="reordenar-saldos" hidden>↕ Reordenar</button>
           <button class="btn primario" id="btn-nuevo-saldo">+ Nuevo</button>
         </div>
+        <button class="plegar" data-plegar>▴ Ocultar totales y opciones</button>
         </div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>

@@ -148,6 +148,7 @@ function prepararSelectorOrden(lista, render) {
 const renderDe = (lista) => ({ mes: renderMes, cuentas: renderCuentas, saldos: renderSaldos }[lista]);
 
 function empezarReordenar(lista) {
+  if (document.body.classList.contains('plegado')) ponerPlegado(false);
   estado.reordenando = lista;
   const btn = $(`#reordenar-${lista}`);
   btn.textContent = '✓ Listo'; btn.classList.add('activo');
@@ -333,6 +334,7 @@ function renderMes() {
     }
   }
   $('#lista-mes').innerHTML = html;
+  actualizarCompactos();
   $('#mes-vacio').hidden = vs.length > 0;
 }
 
@@ -415,6 +417,7 @@ const sumar = (arr, campo) => redondear(arr.reduce((a, x) => a + (Number(x[campo
 
 // ---------------------------------------------------------------- vista CUENTAS
 function renderCuentas() {
+  queueMicrotask(actualizarCompactos);
   const lista = $('#lista-cuentas');
   const act = estado.cuentas.filter((c) => c.activa);
   const inactivas = estado.cuentas.length - act.length;
@@ -498,6 +501,7 @@ async function editarCuenta(c) {
 
 // ---------------------------------------------------------------- vista LIQUIDEZ
 function renderSaldos() {
+  queueMicrotask(actualizarCompactos);
   const lista = $('#lista-saldos');
   const suman = estado.saldos.filter((s) => s.incluir_en_liquidez), noSuman = estado.saldos.filter((s) => !s.incluir_en_liquidez);
   const porMoneda = (arr, m) => arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0);
@@ -738,6 +742,34 @@ medirBarra();
 window.addEventListener('scroll', () => {
   document.querySelectorAll('.tab:not([hidden]) .fijo').forEach((f) => f.classList.toggle('con-sombra', window.scrollY > 4));
 }, { passive: true });
+
+// ---------------------------------------------------------------- plegar totales (celular)
+function ponerPlegado(sí) {
+  document.body.classList.toggle('plegado', sí);
+  guardarPref('plegado', sí ? '1' : '0');
+  actualizarCompactos();
+}
+// Línea resumida: el primer y el último total de cada pestaña ("Falta pagar $ … · Queda $ …")
+function actualizarCompactos() {
+  document.querySelectorAll('.fijo').forEach((f) => {
+    const datos = [...f.querySelectorAll('.resumen .dato')];
+    const elegidos = datos.length > 1 ? [datos[0], datos.at(-1)] : datos;
+    const partes = elegidos.map((d) => {
+      const fuerte = d.querySelector('strong');
+      const neg = fuerte?.classList.contains('negativo') || (fuerte?.textContent || '').trim().startsWith('-');
+      const corto = { 'Falta pagar': 'Falta', 'Total estimado por mes': 'Estimado', 'Real de este mes': 'Real', 'Total general': 'Total' };
+      const etiqueta = (d.querySelector('span')?.textContent || '').trim();
+      const monto = (fuerte?.textContent || '').replace(/,\d{2}$/, ''); // sin centavos, para que entre en una línea
+      return `${esc(corto[etiqueta] ?? etiqueta)} <b class="${neg ? 'neg' : ''}">${esc(monto)}</b>`;
+    });
+    f.querySelector('.compacto').innerHTML = `<span class="linea">${partes.join(' · ') || 'Totales'}</span><span class="abrir" aria-hidden="true">▾</span>`;
+  });
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-plegar]')) return;
+  ponerPlegado(!document.body.classList.contains('plegado'));
+});
+document.body.classList.toggle('plegado', leerPref('plegado', '0') === '1');
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');
