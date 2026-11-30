@@ -58,7 +58,7 @@ main { max-width: 760px; margin: 0 auto; padding: 12px 12px 96px; }
 .dato { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio); padding: 10px 12px; }
 .dato span { display: block; font-size: 12px; color: var(--gris); text-transform: uppercase; letter-spacing: .03em; }
 .dato strong { display: block; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.dato strong.negativo { color: var(--rojo); }
+.dato strong.negativo, .dato .usd.negativo { color: var(--rojo); opacity: 1; }
 
 /* ---------- Listas ---------- */
 .lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -130,3 +130,9 @@ dialog h2 { margin: 0; font-size: 18px; }
   padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 20; max-width: 90%; }
 
 @media (max-width: 400px) { .item { gap: 8px; padding: 10px; } .item .dia { width: 34px; } .item .monto { font-size: 15px; } .pagar { padding: 7px 10px; } }
+
+/* Dólares */
+.dato .usd { display: block; font-size: 13px; font-weight: 600; color: var(--texto); opacity: .8;
+  font-variant-numeric: tabular-nums; white-space: nowrap; min-height: 1.1em; }
+.dato .usd:empty { display: none; }
+.item .monto small { display: block; font-size: 13px; font-weight: 600; opacity: .8; }

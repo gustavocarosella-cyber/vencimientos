@@ -62,6 +62,14 @@ create table if not exists public.saldos (
 );
 
 -- ---------------------------------------------------------------------
+-- 3b) DÓLARES (agregado en v1.1 — se puede ejecutar sobre una base ya creada)
+-- ---------------------------------------------------------------------
+alter table public.cuentas      add column if not exists monto_estimado_usd numeric(14,2);
+alter table public.vencimientos add column if not exists monto_usd          numeric(14,2);
+alter table public.saldos       add column if not exists moneda text not null default 'ARS'
+  check (moneda in ('ARS','USD'));
+
+-- ---------------------------------------------------------------------
 -- 4) SEGURIDAD: cada usuario ve y modifica solo lo suyo (RLS)
 -- ---------------------------------------------------------------------
 alter table public.cuentas      enable row level security;
@@ -97,7 +105,7 @@ language sql stable
 as $$ select (now() at time zone 'America/Argentina/Mendoza')::date $$;
 
 -- Genera los vencimientos del mes para todas las cuentas activas.
--- Monto por defecto = el del último mes con monto cargado; si no hay, el estimado.
+-- Montos por defecto = los del mes anterior; si no hay, los estimados.
 -- Si ya existen, no los toca. Devuelve cuántos creó.
 create or replace function public.generar_mes(p_periodo date default null)
 returns integer
@@ -110,11 +118,12 @@ declare
   v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
   v_creados int;
 begin
-  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, origen)
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, origen)
   select c.user_id,
          c.id,
          v_periodo,
          v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         -- pesos: último monto cargado; si nunca hubo, el estimado
          coalesce(
            (select v.monto
               from public.vencimientos v
@@ -124,8 +133,17 @@ begin
              order by v.periodo desc
              limit 1),
            c.monto_estimado),
+         -- dólares: lo del mes anterior (aunque esté vacío); si no hay mes anterior, el estimado
+         case when ant.id is not null then ant.monto_usd else c.monto_estimado_usd end,
          'auto'
     from public.cuentas c
+    left join lateral (
+          select v.id, v.monto_usd
+            from public.vencimientos v
+           where v.cuenta_id = c.id
+             and v.periodo < v_periodo
+           order by v.periodo desc
+           limit 1) ant on true
    where c.activa
      and c.user_id = auth.uid()
      and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date

@@ -10,6 +10,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
   'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const pesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 });
+const dolares = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 });
 const numero = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 const hoy = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
@@ -31,6 +32,16 @@ export function parseMonto(txt) {
   return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
 }
 const montoTexto = (n) => (n == null ? '' : numero.format(n));
+const fmtUSD = (n) => dolares.format(n).replace(/^US\$\s?/, 'US$ ');
+const tieneUSD = (n) => n != null && Number(n) !== 0;
+
+// Monto de una fila: pesos arriba y, si hay, dólares abajo
+function montoHTML(ars, usd) {
+  if (ars == null && usd == null) return { clase: 'sin', html: 'sin monto' };
+  let html = ars != null ? pesos.format(ars) : '';
+  if (tieneUSD(usd)) html += ars != null ? `<small>+ ${fmtUSD(usd)}</small>` : fmtUSD(usd);
+  return { clase: '', html };
+}
 
 let toastTimer;
 function toast(msg) {
@@ -114,7 +125,7 @@ async function cargarCuentas() {
   renderCuentas();
 }
 async function cargarSaldos() {
-  const { data, error } = await sb.from('saldos').select('*').order('nombre');
+  const { data, error } = await sb.from('saldos').select('*').order('moneda').order('nombre');
   if (error) return fallo(error, 'cargar los saldos');
   estado.saldos = data;
   renderSaldos();
@@ -140,6 +151,7 @@ function itemVenc(v) {
   else if (c.debito_automatico && !hecho) chips.push('<span class="chip">débito auto</span>');
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
+  const m = montoHTML(v.monto, v.monto_usd);
   return `
     <div class="item ${clase}" data-venc="${v.id}">
       <div class="dia"><b>${f.getDate()}</b><small>${DIAS[f.getDay()]}</small></div>
@@ -147,7 +159,7 @@ function itemVenc(v) {
         <div class="nombre">${esc(c.nombre)}${chips.join('')}</div>
         <div class="sub">${esc(sub)}</div>
       </div>
-      <div class="monto ${v.monto == null ? 'sin' : ''}">${v.monto == null ? 'sin monto' : pesos.format(v.monto)}</div>
+      <div class="monto ${m.clase}">${m.html}</div>
       <button class="pagar ${hecho ? 'hecho' : ''}" data-pagar="${v.id}" aria-label="${hecho ? 'Deshacer pago' : 'Marcar pagado'}">${hecho ? '✓' : 'Pagar'}</button>
     </div>`;
 }
@@ -156,18 +168,27 @@ function renderMes() {
   const vs = estado.vencimientos;
   const pendientes = vs.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
   const hechos = vs.filter((v) => v.estado === 'pagado' || v.estado === 'debitado');
-  const suma = (arr) => arr.reduce((a, v) => a + (Number(v.monto) || 0), 0);
-  const liquidez = estado.saldos.filter((s) => s.incluir_en_liquidez).reduce((a, s) => a + Number(s.saldo), 0);
-  const falta = suma(pendientes);
+  const suma = (arr, campo = 'monto') => arr.reduce((a, v) => a + (Number(v[campo]) || 0), 0);
+  const enLiq = estado.saldos.filter((s) => s.incluir_en_liquidez);
+  const liqARS = enLiq.filter((s) => (s.moneda ?? 'ARS') === 'ARS').reduce((a, s) => a + Number(s.saldo), 0);
+  const liqUSD = enLiq.filter((s) => s.moneda === 'USD').reduce((a, s) => a + Number(s.saldo), 0);
+  const faltaARS = suma(pendientes), faltaUSD = suma(pendientes, 'monto_usd');
+  const pagoARS = suma(hechos), pagoUSD = suma(hechos, 'monto_usd');
+  const hayUSD = [faltaUSD, pagoUSD, liqUSD].some((n) => n !== 0);
 
-  $('#r-pendiente').textContent = pesos.format(falta);
-  $('#r-pagado').textContent = pesos.format(suma(hechos));
-  $('#r-liquidez').textContent = pesos.format(liquidez);
-  const queda = $('#r-queda');
-  queda.textContent = pesos.format(liquidez - falta);
-  queda.classList.toggle('negativo', liquidez - falta < 0);
+  const poner = (id, ars, usd) => {
+    const el = $(`#r-${id}`), sm = $(`#r-${id}-usd`);
+    el.textContent = pesos.format(ars);
+    el.classList.toggle('negativo', ars < 0);
+    sm.textContent = hayUSD ? fmtUSD(usd) : '';
+    sm.classList.toggle('negativo', usd < 0);
+  };
+  poner('pendiente', faltaARS, faltaUSD);
+  poner('pagado', pagoARS, pagoUSD);
+  poner('liquidez', liqARS, liqUSD);
+  poner('queda', liqARS - faltaARS, liqUSD - faltaUSD);
 
-  const sinMonto = pendientes.filter((v) => v.monto == null).length;
+  const sinMonto = pendientes.filter((v) => v.monto == null && v.monto_usd == null).length;
   let html = '';
   if (pendientes.length) {
     html += `<div class="grupo">Por pagar (${pendientes.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>`;
@@ -203,6 +224,7 @@ async function editarVenc(id) {
   const dlg = $('#dlg-venc'); const f = $('#form-venc');
   $('#venc-titulo').textContent = v.cuentas?.nombre ?? 'Vencimiento';
   f.monto.value = montoTexto(v.monto);
+  f.monto_usd.value = montoTexto(v.monto_usd);
   f.fecha_vencimiento.value = v.fecha_vencimiento;
   f.estado.value = v.estado;
   f.fecha_pago.value = v.fecha_pago ?? '';
@@ -219,6 +241,7 @@ async function editarVenc(id) {
   if (r !== 'ok') return;
   const cambios = {
     monto: parseMonto(f.monto.value),
+    monto_usd: parseMonto(f.monto_usd.value),
     fecha_vencimiento: f.fecha_vencimiento.value,
     estado: f.estado.value,
     fecha_pago: f.fecha_pago.value || null,
@@ -258,7 +281,7 @@ function renderCuentas() {
         <div class="nombre">${esc(c.nombre)}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
         <div class="sub">${esc([c.categoria, c.medio_pago].filter(Boolean).join(' · '))}</div>
       </div>
-      <div class="monto ${c.monto_estimado == null ? 'sin' : ''}">${c.monto_estimado == null ? '—' : pesos.format(c.monto_estimado)}</div>
+      <div class="monto">${c.monto_estimado == null && c.monto_estimado_usd == null ? '—' : montoHTML(c.monto_estimado, c.monto_estimado_usd).html}</div>
     </div>`).join('');
 }
 
@@ -275,7 +298,7 @@ async function editarCuenta(c) {
   $('#cuenta-borrar').hidden = !c;
   if (c) {
     f.nombre.value = c.nombre; f.categoria.value = c.categoria;
-    f.dia_vencimiento.value = c.dia_vencimiento; f.monto_estimado.value = montoTexto(c.monto_estimado);
+    f.dia_vencimiento.value = c.dia_vencimiento; f.monto_estimado.value = montoTexto(c.monto_estimado); f.monto_estimado_usd.value = montoTexto(c.monto_estimado_usd);
     f.medio_pago.value = c.medio_pago ?? ''; f.debito_automatico.checked = c.debito_automatico;
     f.alias_email.value = c.alias_email ?? ''; f.notas.value = c.notas ?? ''; f.activa.checked = c.activa;
   }
@@ -293,6 +316,7 @@ async function editarCuenta(c) {
     categoria: f.categoria.value,
     dia_vencimiento: Number(f.dia_vencimiento.value),
     monto_estimado: parseMonto(f.monto_estimado.value),
+    monto_estimado_usd: parseMonto(f.monto_estimado_usd.value),
     medio_pago: f.medio_pago.value.trim() || null,
     debito_automatico: f.debito_automatico.checked,
     alias_email: f.alias_email.value.trim() || null,
@@ -326,7 +350,7 @@ function renderSaldos() {
           <div class="nombre">${esc(s.nombre)}</div>
           <div class="sub">Actualizado ${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</div>
         </div>
-        <div class="monto">${pesos.format(s.saldo)}</div>
+        <div class="monto">${s.moneda === 'USD' ? fmtUSD(s.saldo) : pesos.format(s.saldo)}</div>
       </div>`;
     }).join('');
   }
@@ -345,7 +369,7 @@ async function editarSaldo(s) {
   $('#saldo-titulo').textContent = s ? s.nombre : 'Nuevo saldo';
   $('#saldo-borrar').hidden = !s;
   if (s) {
-    f.nombre.value = s.nombre; f.tipo.value = s.tipo;
+    f.nombre.value = s.nombre; f.tipo.value = s.tipo; f.moneda.value = s.moneda ?? 'ARS';
     f.saldo.value = montoTexto(s.saldo); f.incluir_en_liquidez.checked = s.incluir_en_liquidez;
     setTimeout(() => { f.saldo.focus(); f.saldo.select(); }, 50);
   }
@@ -360,6 +384,7 @@ async function editarSaldo(s) {
   const datos = {
     nombre: f.nombre.value.trim(),
     tipo: f.tipo.value,
+    moneda: f.moneda.value,
     saldo: parseMonto(f.saldo.value) ?? 0,
     incluir_en_liquidez: f.incluir_en_liquidez.checked,
     actualizado_en: new Date().toISOString(),

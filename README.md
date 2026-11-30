@@ -1,4 +1,4 @@
-# Vencimientos — v1
+# Vencimientos GLC — v1
 
 PWA personal para llevar los vencimientos y pagos del mes (tarjetas, servicios, impuestos, etc.) y la liquidez.
 Funciona en PC y celular, se instala como app y los datos viven en Supabase.

@@ -37,10 +37,10 @@
       <!-- MES -->
       <section id="tab-mes" class="tab">
         <div class="resumen">
-          <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong></div>
-          <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong></div>
-          <div class="dato"><span>Liquidez</span><strong id="r-liquidez">—</strong></div>
-          <div class="dato"><span>Queda</span><strong id="r-queda">—</strong></div>
+          <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong><small id="r-pendiente-usd" class="usd"></small></div>
+          <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong><small id="r-pagado-usd" class="usd"></small></div>
+          <div class="dato"><span>Liquidez</span><strong id="r-liquidez">—</strong><small id="r-liquidez-usd" class="usd"></small></div>
+          <div class="dato"><span>Queda</span><strong id="r-queda">—</strong><small id="r-queda-usd" class="usd"></small></div>
         </div>
         <div id="lista-mes" class="lista"></div>
         <div id="mes-vacio" class="vacio" hidden>
@@ -75,7 +75,10 @@
   <dialog id="dlg-venc">
     <form method="dialog" id="form-venc">
       <h2 id="venc-titulo">Vencimiento</h2>
-      <label>Monto <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+      <div class="fila">
+        <label>Monto en pesos <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+        <label>Monto en dólares <input name="monto_usd" inputmode="decimal" autocomplete="off" placeholder="US$ (opcional)"></label>
+      </div>
       <label>Vence <input name="fecha_vencimiento" type="date" required></label>
       <label>Estado
         <select name="estado">
@@ -108,9 +111,10 @@
           <option>Seguro</option><option>Préstamo</option><option>Suscripción</option><option>Otro</option>
         </select>
       </label>
+      <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
       <div class="fila">
-        <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
-        <label>Monto estimado <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
+        <label>Monto estimado $ <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
+        <label>Monto estimado US$ <input name="monto_estimado_usd" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
       </div>
       <label>Medio de pago <input name="medio_pago" autocomplete="off" placeholder="Homebanking, Mercado Pago, efectivo..."></label>
       <label class="check"><input name="debito_automatico" type="checkbox"> Débito automático</label>
@@ -137,7 +141,12 @@
           <option value="billetera">Billetera virtual</option><option value="otro">Otro</option>
         </select>
       </label>
-      <label>Saldo actual <input name="saldo" inputmode="decimal" autocomplete="off" required></label>
+      <div class="fila">
+        <label>Moneda
+          <select name="moneda"><option value="ARS">Pesos</option><option value="USD">Dólares</option></select>
+        </label>
+        <label>Saldo actual <input name="saldo" inputmode="decimal" autocomplete="off" required></label>
+      </div>
       <label class="check"><input name="incluir_en_liquidez" type="checkbox" checked> Sumar a la liquidez</label>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
