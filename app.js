@@ -77,8 +77,8 @@ const estado = {
 // ---------------------------------------------------------------- orden de las listas
 const OPCIONES_ORDEN = {
   mes: [['fecha', 'Fecha de vencimiento'], ['alfa', 'Alfabético'], ['monto', 'Monto (mayor primero)'],
-        ['modif', 'Última modificación'], ['personal', 'Personalizado']],
-  cuentas: [['alfa', 'Alfabético'], ['monto', 'Monto estimado'],
+        ['modif', 'Última modificación'], ['cuentas', 'Como en Cuentas'], ['personal', 'Personalizado']],
+  cuentas: [['dia', 'Día de vencimiento'], ['alfa', 'Alfabético'], ['monto', 'Monto estimado'],
             ['modif', 'Última modificación'], ['personal', 'Personalizado']],
   saldos: [['moneda', 'Moneda y nombre'], ['alfa', 'Alfabético'], ['monto', 'Saldo (mayor primero)'],
            ['modif', 'Última actualización'], ['personal', 'Personalizado']],
@@ -91,7 +91,7 @@ const prefOrden = (lista, def) => {
 };
 estado.orden = {
   mes: prefOrden('mes', 'fecha'),
-  cuentas: prefOrden('cuentas', 'alfa'),
+  cuentas: prefOrden('cuentas', 'dia'),
   saldos: prefOrden('saldos', 'moneda'),
 };
 estado.reordenando = null; // 'mes' | 'cuentas' | 'saldos' | null
@@ -108,8 +108,12 @@ function ordenar(lista, arr) {
   let cmp;
   if (modo === 'alfa') cmp = porNombre;
   else if (modo === 'modif') cmp = (a, b) => fechaMs(b.actualizado_en) - fechaMs(a.actualizado_en) || porNombre(a, b);
-  else if (modo === 'personal') {
-    const ord = (x) => (lista === 'mes' ? x.cuentas?.orden : x.orden);
+  else if (modo === 'cuentas' && lista === 'mes') {
+    // Mismo orden que se ve en la pestaña Cuentas, con el criterio que esté elegido ahí
+    const pos = new Map(ordenar('cuentas', estado.cuentas).map((c, i) => [c.id, i]));
+    cmp = (a, b) => cmpNum(pos.get(a.cuenta_id), pos.get(b.cuenta_id)) || porNombre(a, b);
+  } else if (modo === 'personal') {
+    const ord = (x) => (lista === 'mes' ? x.cuentas?.orden_mes : x.orden);
     cmp = (a, b) => cmpNum(ord(a), ord(b)) || porNombre(a, b);
   } else if (modo === 'monto') {
     if (lista === 'mes') cmp = (a, b) => (Number(b.monto) || 0) - (Number(a.monto) || 0) || (Number(b.monto_usd) || 0) - (Number(a.monto_usd) || 0) || porNombre(a, b);
@@ -159,10 +163,10 @@ async function terminarReordenar(lista, guardar) {
   if (guardar) {
     let ids, fn;
     if (lista === 'mes') {
-      // Las cuentas de este mes en el orden elegido; después, el resto de las cuentas como estaban
+      // Orden propio de Mes: las cuentas de este mes como quedaron; después, el resto como estaban
       const delMes = ordenar('mes', estado.vencimientos).map((v) => v.cuenta_id);
-      const resto = [...estado.cuentas].sort((a, b) => cmpNum(a.orden, b.orden)).map((c) => c.id).filter((id) => !delMes.includes(id));
-      ids = [...delMes, ...resto]; fn = 'reordenar_cuentas';
+      const resto = [...estado.cuentas].sort((a, b) => cmpNum(a.orden_mes, b.orden_mes)).map((c) => c.id).filter((id) => !delMes.includes(id));
+      ids = [...delMes, ...resto]; fn = 'reordenar_mes';
     } else {
       ids = ordenar(lista, lista === 'cuentas' ? estado.cuentas : estado.saldos).map((x) => x.id);
       fn = lista === 'cuentas' ? 'reordenar_cuentas' : 'reordenar_saldos';
@@ -181,7 +185,7 @@ function mover(lista, id, dir) {
   if (i < 0 || j < 0 || j >= vista.length) return;
   if (lista === 'cuentas' && vista[i].activa !== vista[j].activa) return;
   [vista[i], vista[j]] = [vista[j], vista[i]];
-  if (lista === 'mes') vista.forEach((v, k) => { if (v.cuentas) v.cuentas.orden = k + 1; });
+  if (lista === 'mes') vista.forEach((v, k) => { if (v.cuentas) v.cuentas.orden_mes = k + 1; });
   else vista.forEach((x, k) => (x.orden = k + 1));
   renderDe(lista)();
 }
@@ -230,7 +234,7 @@ async function entrar() {
 async function cargarMes() {
   $('#titulo-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden)')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes)')
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -567,7 +571,7 @@ $('#agrupar-mes').addEventListener('change', (e) => {
   guardarPref('mes.agrupar', e.target.checked ? '1' : '0');
   renderMes();
 });
-prepararSelectorOrden('cuentas', () => renderCuentas());
+prepararSelectorOrden('cuentas', () => { renderCuentas(); renderMes(); });
 prepararSelectorOrden('saldos', () => renderSaldos());
 
 // ---------------------------------------------------------------- PWA

@@ -280,3 +280,57 @@ grant  execute on function public.reordenar_cuentas(uuid[]) to authenticated;
 grant  execute on function public.reordenar_saldos(uuid[])  to authenticated;
 revoke execute on function public.tocar_actualizado() from public, anon, authenticated;
 revoke execute on function public.orden_al_final()    from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7) ORDEN PERSONALIZADO PROPIO DE LA VISTA MES (v1.3)
+-- ---------------------------------------------------------------------
+alter table public.cuentas add column if not exists orden_mes integer;
+
+update public.cuentas set orden_mes = orden where orden_mes is null;
+
+create or replace function public.orden_al_final()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.orden is null then
+    execute format('select coalesce(max(orden), 0) + 1 from %I.%I where user_id = $1',
+                   tg_table_schema, tg_table_name)
+      into new.orden using new.user_id;
+  end if;
+  if tg_table_name = 'cuentas' and new.orden_mes is null then
+    select coalesce(max(orden_mes), 0) + 1 into new.orden_mes
+      from public.cuentas where user_id = new.user_id;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.tocar_actualizado()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if (to_jsonb(new) - 'orden' - 'orden_mes' - 'actualizado_en') is distinct from (to_jsonb(old) - 'orden' - 'orden_mes' - 'actualizado_en') then
+    new.actualizado_en := now();
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.reordenar_mes(p_ids uuid[])
+returns void
+language sql
+security invoker
+set search_path = public
+as $$
+  update public.cuentas set orden_mes = array_position(p_ids, id)
+   where id = any(p_ids) and user_id = auth.uid();
+$$;
+
+revoke execute on function public.reordenar_mes(uuid[]) from public, anon;
+grant  execute on function public.reordenar_mes(uuid[]) to authenticated;
+revoke execute on function public.orden_al_final()    from public, anon, authenticated;
+revoke execute on function public.tocar_actualizado() from public, anon, authenticated;
