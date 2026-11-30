@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '12'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '13'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -104,7 +104,7 @@ const fechaMs = (x) => (x ? new Date(x).getTime() : 0);
 
 function ordenar(lista, arr) {
   const modo = estado.orden[lista];
-  const nombre = (x) => (lista === 'mes' ? x.cuentas?.nombre : x.nombre);
+  const nombre = (x) => (lista === 'mes' ? x.cuentas?.nombre ?? x.nombre : x.nombre);
   const porNombre = (a, b) => cmpTexto(nombre(a), nombre(b));
   let cmp;
   if (modo === 'alfa') cmp = porNombre;
@@ -168,7 +168,7 @@ async function terminarReordenar(lista, guardar) {
     let ids, fn;
     if (lista === 'mes') {
       // Orden propio de Mes: las cuentas de este mes como quedaron; después, el resto como estaban
-      const delMes = ordenar('mes', estado.vencimientos).map((v) => v.cuenta_id);
+      const delMes = ordenar('mes', estado.vencimientos).map((v) => v.cuenta_id).filter(Boolean);
       const resto = [...estado.cuentas].sort((a, b) => cmpNum(a.orden_mes, b.orden_mes)).map((c) => c.id).filter((id) => !delMes.includes(id));
       ids = [...delMes, ...resto]; fn = 'reordenar_mes';
     } else {
@@ -270,7 +270,7 @@ function claseVenc(v) {
 
 function itemVenc(v, flechas = '') {
   const f = deISO(v.fecha_vencimiento);
-  const c = v.cuentas || {};
+  const c = v.cuentas || { nombre: v.nombre, categoria: v.categoria, medio_pago: v.medio_pago };
   const hecho = v.estado === 'pagado' || v.estado === 'debitado';
   const clase = claseVenc(v);
   const chips = [];
@@ -278,6 +278,7 @@ function itemVenc(v, flechas = '') {
   if (v.estado === 'debitado') chips.push('<span class="chip verde">debitado</span>');
   else if (c.debito_automatico && !hecho) chips.push('<span class="chip">débito auto</span>');
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
+  if (!v.cuenta_id) chips.push('<span class="chip suelto">suelto</span>');
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
   const m = montoHTML(v.monto, v.monto_usd);
   return `
@@ -323,7 +324,7 @@ function renderMes() {
   $('#lista-mes').classList.toggle('reordenando', re);
   if (re) {
     html += `<div class="grupo">Mové con ▲▼ y tocá ✓ Listo</div>`;
-    html += ord.map((v, i) => itemVenc(v, flechasHTML('mes', v, i, ord.length))).join('');
+    html += ord.map((v, i) => itemVenc(v, v.cuenta_id ? flechasHTML('mes', v, i, ord.length) : '<div class="flechas vacia"></div>')).join('');
   } else if (!estado.agruparMes) {
     if (ord.length) html += `<div class="grupo">Todos (${ord.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>` + ord.map((v) => itemVenc(v)).join('');
   } else {
@@ -358,11 +359,12 @@ async function alternarPago(id) {
   Object.assign(v, cambios); renderMes();                 // respuesta inmediata
   const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
   if (error) { fallo(error); return cargarMes(); }
-  if (!hecho) toast(`${v.cuentas?.nombre ?? 'Vencimiento'}: pagado`);
+  if (!hecho) toast(`${v.cuentas?.nombre ?? v.nombre ?? 'Vencimiento'}: pagado`);
 }
 
 async function editarVenc(id) {
   const v = estado.vencimientos.find((x) => x.id === id);
+  if (!v.cuenta_id) return editarSuelto(v);
   const dlg = $('#dlg-venc'); const f = $('#form-venc');
   $('#venc-titulo').textContent = v.cuentas?.nombre ?? 'Vencimiento';
   f.monto.value = montoTexto(v.monto);
@@ -395,6 +397,55 @@ async function editarVenc(id) {
   if (error) return fallo(error);
   await cargarMes();
 }
+
+// ---------------------------------------------------------------- pagos sueltos
+async function editarSuelto(v) {
+  const dlg = $('#dlg-suelto'), f = $('#form-suelto');
+  f.reset();
+  $('#suelto-titulo').textContent = v ? 'Pago suelto' : 'Nuevo pago suelto';
+  $('#suelto-borrar').hidden = !v;
+  const hoyIso = iso(hoy());
+  const enEsteMes = iso(primerDia(hoy())) === iso(estado.periodo);
+  if (v) {
+    f.nombre.value = v.nombre ?? ''; f.categoria.value = v.categoria || 'Otro';
+    f.fecha_vencimiento.value = v.fecha_vencimiento; f.monto.value = montoTexto(v.monto); f.monto_usd.value = montoTexto(v.monto_usd);
+    f.medio_pago.value = v.medio_pago ?? ''; f.notas.value = v.notas ?? '';
+    f.pagado.checked = v.estado === 'pagado' || v.estado === 'debitado';
+  } else {
+    f.fecha_vencimiento.value = enEsteMes ? hoyIso : iso(estado.periodo);
+  }
+  setTimeout(() => f.nombre.focus(), 50);
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    if (!confirm(`¿Eliminar el pago suelto "${v.nombre}"?`)) return;
+    const { error } = await sb.from('vencimientos').delete().eq('id', v.id);
+    if (error) return fallo(error, 'eliminar');
+    return cargarMes();
+  }
+  if (r !== 'ok') return;
+  const fecha = f.fecha_vencimiento.value;
+  const pagado = f.pagado.checked;
+  const datos = {
+    nombre: f.nombre.value.trim(),
+    categoria: f.categoria.value,
+    medio_pago: f.medio_pago.value.trim() || null,
+    fecha_vencimiento: fecha,
+    periodo: `${fecha.slice(0, 7)}-01`,
+    monto: parseMonto(f.monto.value),
+    monto_usd: parseMonto(f.monto_usd.value),
+    notas: f.notas.value.trim() || null,
+    estado: pagado ? (v?.estado === 'debitado' ? 'debitado' : 'pagado') : 'pendiente',
+    fecha_pago: pagado ? (v?.fecha_pago || hoyIso) : null,
+  };
+  const { error } = v
+    ? await sb.from('vencimientos').update(datos).eq('id', v.id)
+    : await sb.from('vencimientos').insert({ ...datos, origen: 'manual' });
+  if (error) return fallo(error);
+  if (datos.periodo !== iso(estado.periodo)) toast(`Guardado en ${MESES[Number(fecha.slice(5, 7)) - 1]} ${fecha.slice(0, 4)}`);
+  else toast(v ? 'Pago suelto actualizado' : 'Pago suelto agregado');
+  await cargarMes();
+}
+$('#btn-pago-suelto').addEventListener('click', () => editarSuelto(null));
 
 $('#btn-generar').addEventListener('click', async () => {
   const { data, error } = await sb.rpc('generar_mes', { p_periodo: iso(estado.periodo) });
@@ -583,6 +634,7 @@ async function editarSaldo(s) {
 // ---------------------------------------------------------------- pestañas
 function irATab(tab) {
   cerrarMenu();
+  queueMicrotask(actualizarFab);
   if (estado.reordenando && estado.reordenando !== tab.replace('liquidez', 'saldos')) terminarReordenar(estado.reordenando, false);
   estado.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
@@ -648,7 +700,7 @@ function tablaMes() {
       { titulo: 'Estado', tipo: 'estado', ancho: 13 }, { titulo: 'Pagado el', tipo: 'fecha', ancho: 13 },
       { titulo: 'Notas', tipo: 'texto', ancho: 24 },
     ],
-    filas: vs.map((v) => [v.fecha_vencimiento, v.cuentas?.nombre ?? '', v.cuentas?.categoria ?? '', v.cuentas?.medio_pago ?? '',
+    filas: vs.map((v) => [v.fecha_vencimiento, (v.cuentas?.nombre ?? v.nombre ?? '') + (v.cuenta_id ? '' : ' (suelto)'), v.cuentas?.categoria ?? v.categoria ?? '', v.cuentas?.medio_pago ?? v.medio_pago ?? '',
       num(v.monto), num(v.monto_usd), claseVenc(v) === 'vencido' ? 'Vencido' : ESTADOS[v.estado] ?? v.estado, v.fecha_pago, v.notas ?? '']),
     totales: [
       [null, 'Por pagar', null, null, fA, fU, null, null, null],
@@ -799,13 +851,23 @@ function abrirMenu() {
   html += `<hr><div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="pdf"><span class="marca">⬇</span>PDF</button>
-    <hr><div class="titulo-sec">Tamaño de letra</div>
+    <hr><div class="titulo-sec">Configuración</div>
+    <div class="sub-sec">Botón + en el celular</div>
+    ${[['ocultar', 'Se oculta al bajar'], ['achicar', 'Se achica al bajar']].map(([k, t]) => {
+      const sel = modoFab() === k;
+      return `<button class="opcion ${sel ? 'elegida' : ''}" role="menuitemradio" aria-checked="${sel}" data-menu-fab="${k}"><span class="marca">${sel ? '✓' : ''}</span>${t}</button>`;
+    }).join('')}
+    <div class="sub-sec">Tamaño de letra</div>
     <div class="letra"><button class="btn chico" data-letra="-1" aria-label="Achicar letra">A−</button>
       <output id="letra-actual">${Math.round(letraActual() * 100)}%</output>
       <button class="btn chico" data-letra="1" aria-label="Agrandar letra">A+</button>
       <button class="btn chico" data-letra="0">Normal</button></div>`;
+  const scroll = menu.hidden ? 0 : menu.scrollTop;
   menu.innerHTML = html;
+  const r = btnMenu.getBoundingClientRect();
+  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
   menu.hidden = false;
+  menu.scrollTop = scroll;
   btnMenu.setAttribute('aria-expanded', 'true');
 }
 function cerrarMenu() { if (!menu.hidden) { menu.hidden = true; btnMenu.setAttribute('aria-expanded', 'false'); } }
@@ -818,14 +880,16 @@ menu.addEventListener('click', (e) => {
     const sel = $(`#orden-${lista}`);
     sel.value = o.dataset.menuOrden;
     sel.dispatchEvent(new Event('change'));
-    return cerrarMenu();
+    return abrirMenu(); // queda abierto, con la marca actualizada
   }
   if (e.target.closest('[data-menu-agrupar]')) {
     const cb = $('#agrupar-mes');
     cb.checked = !cb.checked;
     cb.dispatchEvent(new Event('change'));
-    return cerrarMenu();
+    return abrirMenu();
   }
+  const fb = e.target.closest('[data-menu-fab]');
+  if (fb) { guardarPref('fab', fb.dataset.menuFab); actualizarFab(); return abrirMenu(); }
   if (e.target.closest('[data-menu-reordenar]')) { cerrarMenu(); return $(`#reordenar-${lista}`).click(); }
   const l = e.target.closest('[data-letra]');
   if (l) {
@@ -833,8 +897,40 @@ menu.addEventListener('click', (e) => {
     ponerLetra(paso === 0 ? 1 : NIVELES_LETRA.at(Math.min(NIVELES_LETRA.length - 1, Math.max(0, i + paso))));
   }
 });
-document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btnMenu) cerrarMenu(); });
+// Tocar fuera del menú solo lo cierra (no abre lo que estaba debajo)
+document.addEventListener('click', (e) => {
+  if (menu.hidden || menu.contains(e.target) || btnMenu.contains(e.target)) return;
+  cerrarMenu();
+  e.stopPropagation();
+  e.preventDefault();
+}, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarMenu(); });
+
+// ---------------------------------------------------------------- botón flotante + (celular)
+const fab = $('#fab');
+const modoFab = () => (leerPref('fab', 'ocultar') === 'achicar' ? 'achicar' : 'ocultar');
+const ACCIONES_FAB = {
+  mes: ['Pago suelto', () => editarSuelto(null)],
+  cuentas: ['Nueva cuenta', () => editarCuenta(null)],
+  liquidez: ['Nuevo saldo', () => editarSaldo(null)],
+};
+function actualizarFab() {
+  const [texto] = ACCIONES_FAB[estado.tab];
+  fab.querySelector('.fab-texto').textContent = texto;
+  fab.setAttribute('aria-label', texto);
+  fab.dataset.modo = modoFab();
+  fab.classList.remove('replegado');
+}
+fab.addEventListener('click', () => ACCIONES_FAB[estado.tab][1]());
+let ultimoY = window.scrollY;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY, dy = y - ultimoY;
+  if (Math.abs(dy) < 6) return;
+  const alFinal = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
+  fab.classList.toggle('replegado', dy > 0 && y > 40 && !alFinal);
+  ultimoY = y;
+}, { passive: true });
+actualizarFab();
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

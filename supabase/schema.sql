@@ -336,3 +336,15 @@ revoke execute on function public.reordenar_mes(uuid[]) from public, anon;
 grant  execute on function public.reordenar_mes(uuid[]) to authenticated;
 revoke execute on function public.orden_al_final()    from public, anon, authenticated;
 revoke execute on function public.tocar_actualizado() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8) PAGOS SUELTOS (v1.4): vencimientos sin cuenta, con nombre propio
+-- ---------------------------------------------------------------------
+-- Pagos sueltos: un vencimiento sin cuenta, con su propio nombre
+alter table public.vencimientos alter column cuenta_id drop not null;
+alter table public.vencimientos add column if not exists nombre     text;
+alter table public.vencimientos add column if not exists categoria  text;
+alter table public.vencimientos add column if not exists medio_pago text;
+alter table public.vencimientos drop constraint if exists vencimientos_cuenta_o_nombre;
+alter table public.vencimientos add constraint vencimientos_cuenta_o_nombre
+  check (cuenta_id is not null or nullif(btrim(nombre), '') is not null);

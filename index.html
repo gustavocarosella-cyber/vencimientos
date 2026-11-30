@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=12">
+  <link rel="stylesheet" href="styles.css?v=13">
 </head>
 <body>
 
@@ -42,6 +42,7 @@
     <header class="barra">
       <div class="lado izq">
         <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
+        <button class="icono-chico" id="btn-menu" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">⋮</button>
       </div>
       <h1 id="titulo-mes">—</h1>
       <div class="lado der">
@@ -49,7 +50,6 @@
           <button class="descargar" data-exportar="actual" data-formato="xlsx" title="Descargar en Excel">⬇ Excel</button>
           <button class="descargar" data-exportar="actual" data-formato="pdf" title="Descargar en PDF">⬇ PDF</button>
         </div>
-        <button class="icono-chico" id="btn-menu" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">⋮</button>
         <button class="icono-chico solo-cel" id="btn-plegar" data-plegar aria-label="Ocultar o mostrar los totales">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 13.5l4-4 4 4"/></svg>
         </button>
@@ -74,6 +74,7 @@
           <span class="flex"></span>
           <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
+          <button class="btn primario solo-pc" id="btn-pago-suelto">+ Pago suelto</button>
         </div>
         </div>
         <div id="lista-mes" class="lista"></div>
@@ -92,7 +93,7 @@
           <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
           <span class="flex"></span>
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
-          <button class="btn primario" id="btn-nueva-cuenta">+ Nueva</button>
+          <button class="btn primario solo-pc" id="btn-nueva-cuenta">+ Nueva</button>
         </div>
         </div>
         <div id="lista-cuentas" class="lista"></div>
@@ -107,7 +108,7 @@
           <label class="orden">Ordenar <select id="orden-saldos"></select></label>
           <span class="flex"></span>
           <button class="btn" id="reordenar-saldos" hidden>↕ Reordenar</button>
-          <button class="btn primario" id="btn-nuevo-saldo">+ Nuevo</button>
+          <button class="btn primario solo-pc" id="btn-nuevo-saldo">+ Nuevo</button>
         </div>
         </div>
         <div id="lista-saldos" class="lista"></div>
@@ -126,6 +127,8 @@
         </div>
       </section>
     </main>
+
+    <button id="fab" class="fab" aria-label="Agregar"><span class="mas" aria-hidden="true">+</span><span class="fab-texto"></span></button>
 
     <nav class="pestanas">
       <button data-tab="mes" class="activa">📅<span>Mes</span></button>
@@ -221,8 +224,37 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-suelto">
+    <form method="dialog" id="form-suelto">
+      <h2 id="suelto-titulo">Pago suelto</h2>
+      <label>Concepto <input name="nombre" required autocomplete="off" placeholder="Plomero, multa, regalo..."></label>
+      <div class="fila">
+        <label>Fecha <input name="fecha_vencimiento" type="date" required></label>
+        <label>Categoría
+          <select name="categoria">
+            <option>Otro</option><option>Hogar</option><option>Salud</option><option>Auto</option><option>Servicio</option>
+            <option>Impuesto</option><option>Educación</option><option>Regalo</option><option>Viaje</option><option>Trabajo</option>
+          </select>
+        </label>
+      </div>
+      <div class="fila">
+        <label>Monto en pesos <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+        <label>Monto en dólares <input name="monto_usd" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
+      </div>
+      <label>Medio de pago <input name="medio_pago" autocomplete="off" placeholder="Efectivo, Mercado Pago, tarjeta..."></label>
+      <label class="check"><input name="pagado" type="checkbox"> Ya está pagado</label>
+      <label>Notas <input name="notas" autocomplete="off"></label>
+      <div class="botones">
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" id="suelto-borrar" formnovalidate>Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=12"></script>
+  <script type="module" src="app.js?v=13"></script>
 </body>
 </html>
