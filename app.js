@@ -1,0 +1,392 @@
+// Vencimientos — PWA v1
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const sb = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// ---------------------------------------------------------------- utilidades
+const $ = (s, el = document) => el.querySelector(s);
+const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
+  'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const pesos = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 });
+const numero = new Intl.NumberFormat('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+const hoy = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const primerDia = (d) => new Date(d.getFullYear(), d.getMonth(), 1);
+const sumarMeses = (d, n) => new Date(d.getFullYear(), d.getMonth() + n, 1);
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const deISO = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const diasEntre = (a, b) => Math.round((b - a) / 86400000);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Acepta "485.320,50", "485320,5", "485320.50", "$ 485.320"
+export function parseMonto(txt) {
+  let s = String(txt ?? '').replace(/[^\d.,-]/g, '');
+  if (!s) return null;
+  if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.');
+  else if ((s.match(/\./g) || []).length > 1) s = s.replace(/\./g, '');
+  else if (/\.\d{3}$/.test(s)) s = s.replace('.', '');
+  const n = Number(s);
+  return Number.isFinite(n) ? Math.round(n * 100) / 100 : null;
+}
+const montoTexto = (n) => (n == null ? '' : numero.format(n));
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2600);
+}
+function fallo(error, que = 'guardar') {
+  console.error(error);
+  toast(`No se pudo ${que}: ${error.message || error}`);
+}
+
+// Abre un <dialog> con formulario y devuelve el botón elegido ("ok", "cancelar", "borrar")
+function abrirDialogo(dlg) {
+  return new Promise((resolve) => {
+    dlg.returnValue = 'cancelar';
+    dlg.addEventListener('close', () => resolve(dlg.returnValue || 'cancelar'), { once: true });
+    dlg.showModal();
+  });
+}
+
+// ---------------------------------------------------------------- estado
+const estado = {
+  periodo: primerDia(hoy()),
+  tab: 'mes',
+  vencimientos: [],
+  cuentas: [],
+  saldos: [],
+  dentro: false,
+};
+
+// ---------------------------------------------------------------- sesión
+sb.auth.onAuthStateChange((evento, sesion) => {
+  if (sesion && !estado.dentro) { estado.dentro = true; setTimeout(entrar, 0); }
+  if (!sesion) { estado.dentro = false; mostrarLogin(); }
+});
+
+function mostrarLogin() {
+  $('#vista-app').hidden = true;
+  $('#vista-login').hidden = false;
+}
+
+$('#form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  $('#login-error').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: f.get('email'), password: f.get('password') });
+  if (error) $('#login-error').textContent = 'Email o contraseña incorrectos.';
+});
+
+$('#btn-salir').addEventListener('click', () => sb.auth.signOut());
+
+async function entrar() {
+  $('#vista-login').hidden = true;
+  $('#vista-app').hidden = false;
+  // Al abrir: generar el mes actual si falta y marcar débitos automáticos vencidos
+  const r1 = await sb.rpc('generar_mes', { p_periodo: iso(primerDia(hoy())) });
+  if (r1.error) fallo(r1.error, 'generar el mes');
+  const r2 = await sb.rpc('actualizar_debitos');
+  if (r2.error) fallo(r2.error, 'actualizar débitos');
+  await Promise.all([cargarCuentas(), cargarSaldos()]);
+  await cargarMes();
+}
+
+// ---------------------------------------------------------------- carga de datos
+async function cargarMes() {
+  $('#titulo-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
+  const { data, error } = await sb.from('vencimientos')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico)')
+    .eq('periodo', iso(estado.periodo))
+    .order('fecha_vencimiento');
+  if (error) return fallo(error, 'cargar el mes');
+  estado.vencimientos = data;
+  renderMes();
+}
+async function cargarCuentas() {
+  const { data, error } = await sb.from('cuentas').select('*').order('activa', { ascending: false }).order('dia_vencimiento');
+  if (error) return fallo(error, 'cargar las cuentas');
+  estado.cuentas = data;
+  renderCuentas();
+}
+async function cargarSaldos() {
+  const { data, error } = await sb.from('saldos').select('*').order('nombre');
+  if (error) return fallo(error, 'cargar los saldos');
+  estado.saldos = data;
+  renderSaldos();
+}
+
+// ---------------------------------------------------------------- vista MES
+function claseVenc(v) {
+  if (v.estado === 'pagado' || v.estado === 'debitado') return 'hecho';
+  const d = diasEntre(hoy(), deISO(v.fecha_vencimiento));
+  if (d < 0) return 'vencido';
+  if (d <= 3) return 'proximo';
+  return '';
+}
+
+function itemVenc(v) {
+  const f = deISO(v.fecha_vencimiento);
+  const c = v.cuentas || {};
+  const hecho = v.estado === 'pagado' || v.estado === 'debitado';
+  const clase = claseVenc(v);
+  const chips = [];
+  if (v.estado === 'a_revisar') chips.push('<span class="chip ambar">a revisar</span>');
+  if (v.estado === 'debitado') chips.push('<span class="chip verde">debitado</span>');
+  else if (c.debito_automatico && !hecho) chips.push('<span class="chip">débito auto</span>');
+  if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
+  const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
+  return `
+    <div class="item ${clase}" data-venc="${v.id}">
+      <div class="dia"><b>${f.getDate()}</b><small>${DIAS[f.getDay()]}</small></div>
+      <div class="info">
+        <div class="nombre">${esc(c.nombre)}${chips.join('')}</div>
+        <div class="sub">${esc(sub)}</div>
+      </div>
+      <div class="monto ${v.monto == null ? 'sin' : ''}">${v.monto == null ? 'sin monto' : pesos.format(v.monto)}</div>
+      <button class="pagar ${hecho ? 'hecho' : ''}" data-pagar="${v.id}" aria-label="${hecho ? 'Deshacer pago' : 'Marcar pagado'}">${hecho ? '✓' : 'Pagar'}</button>
+    </div>`;
+}
+
+function renderMes() {
+  const vs = estado.vencimientos;
+  const pendientes = vs.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
+  const hechos = vs.filter((v) => v.estado === 'pagado' || v.estado === 'debitado');
+  const suma = (arr) => arr.reduce((a, v) => a + (Number(v.monto) || 0), 0);
+  const liquidez = estado.saldos.filter((s) => s.incluir_en_liquidez).reduce((a, s) => a + Number(s.saldo), 0);
+  const falta = suma(pendientes);
+
+  $('#r-pendiente').textContent = pesos.format(falta);
+  $('#r-pagado').textContent = pesos.format(suma(hechos));
+  $('#r-liquidez').textContent = pesos.format(liquidez);
+  const queda = $('#r-queda');
+  queda.textContent = pesos.format(liquidez - falta);
+  queda.classList.toggle('negativo', liquidez - falta < 0);
+
+  const sinMonto = pendientes.filter((v) => v.monto == null).length;
+  let html = '';
+  if (pendientes.length) {
+    html += `<div class="grupo">Por pagar (${pendientes.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>`;
+    html += pendientes.map(itemVenc).join('');
+  }
+  if (hechos.length) {
+    html += `<div class="grupo">Pagado (${hechos.length})</div>`;
+    html += hechos.map(itemVenc).join('');
+  }
+  $('#lista-mes').innerHTML = html;
+  $('#mes-vacio').hidden = vs.length > 0;
+}
+
+$('#lista-mes').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-pagar]');
+  if (btn) { e.stopPropagation(); return alternarPago(btn.dataset.pagar); }
+  const item = e.target.closest('[data-venc]');
+  if (item) editarVenc(item.dataset.venc);
+});
+
+async function alternarPago(id) {
+  const v = estado.vencimientos.find((x) => x.id === id);
+  const hecho = v.estado === 'pagado' || v.estado === 'debitado';
+  const cambios = hecho ? { estado: 'pendiente', fecha_pago: null } : { estado: 'pagado', fecha_pago: iso(hoy()) };
+  Object.assign(v, cambios); renderMes();                 // respuesta inmediata
+  const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
+  if (error) { fallo(error); return cargarMes(); }
+  if (!hecho) toast(`${v.cuentas?.nombre ?? 'Vencimiento'}: pagado`);
+}
+
+async function editarVenc(id) {
+  const v = estado.vencimientos.find((x) => x.id === id);
+  const dlg = $('#dlg-venc'); const f = $('#form-venc');
+  $('#venc-titulo').textContent = v.cuentas?.nombre ?? 'Vencimiento';
+  f.monto.value = montoTexto(v.monto);
+  f.fecha_vencimiento.value = v.fecha_vencimiento;
+  f.estado.value = v.estado;
+  f.fecha_pago.value = v.fecha_pago ?? '';
+  f.notas.value = v.notas ?? '';
+  setTimeout(() => { f.monto.focus(); f.monto.select(); }, 50);
+
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    if (!confirm(`¿Quitar "${v.cuentas?.nombre}" de este mes?\n(La cuenta sigue activa para los próximos meses.)`)) return;
+    const { error } = await sb.from('vencimientos').delete().eq('id', id);
+    if (error) return fallo(error, 'quitar');
+    return cargarMes();
+  }
+  if (r !== 'ok') return;
+  const cambios = {
+    monto: parseMonto(f.monto.value),
+    fecha_vencimiento: f.fecha_vencimiento.value,
+    estado: f.estado.value,
+    fecha_pago: f.fecha_pago.value || null,
+    notas: f.notas.value.trim() || null,
+  };
+  if ((cambios.estado === 'pagado' || cambios.estado === 'debitado') && !cambios.fecha_pago) cambios.fecha_pago = iso(hoy());
+  if (cambios.estado === 'pendiente' || cambios.estado === 'a_revisar') cambios.fecha_pago = null;
+  const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
+  if (error) return fallo(error);
+  await cargarMes();
+}
+
+$('#btn-generar').addEventListener('click', async () => {
+  const { data, error } = await sb.rpc('generar_mes', { p_periodo: iso(estado.periodo) });
+  if (error) return fallo(error, 'generar el mes');
+  toast(data ? `Se crearon ${data} vencimientos` : 'No hay cuentas activas para este mes');
+  await cargarMes();
+});
+
+document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click', () => {
+  estado.periodo = sumarMeses(estado.periodo, Number(b.dataset.mes));
+  irATab('mes');
+  cargarMes();
+}));
+
+// ---------------------------------------------------------------- vista CUENTAS
+function renderCuentas() {
+  const lista = $('#lista-cuentas');
+  if (!estado.cuentas.length) {
+    lista.innerHTML = '<div class="vacio"><p>Cargá tus tarjetas, servicios e impuestos una sola vez.<br>Después cada mes se generan solos.</p></div>';
+    return;
+  }
+  lista.innerHTML = estado.cuentas.map((c) => `
+    <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
+      <div class="dia"><b>${c.dia_vencimiento}</b><small>día</small></div>
+      <div class="info">
+        <div class="nombre">${esc(c.nombre)}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
+        <div class="sub">${esc([c.categoria, c.medio_pago].filter(Boolean).join(' · '))}</div>
+      </div>
+      <div class="monto ${c.monto_estimado == null ? 'sin' : ''}">${c.monto_estimado == null ? '—' : pesos.format(c.monto_estimado)}</div>
+    </div>`).join('');
+}
+
+$('#lista-cuentas').addEventListener('click', (e) => {
+  const it = e.target.closest('[data-cuenta]');
+  if (it) editarCuenta(estado.cuentas.find((c) => c.id === it.dataset.cuenta));
+});
+$('#btn-nueva-cuenta').addEventListener('click', () => editarCuenta(null));
+
+async function editarCuenta(c) {
+  const dlg = $('#dlg-cuenta'); const f = $('#form-cuenta');
+  f.reset();
+  $('#cuenta-titulo').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
+  $('#cuenta-borrar').hidden = !c;
+  if (c) {
+    f.nombre.value = c.nombre; f.categoria.value = c.categoria;
+    f.dia_vencimiento.value = c.dia_vencimiento; f.monto_estimado.value = montoTexto(c.monto_estimado);
+    f.medio_pago.value = c.medio_pago ?? ''; f.debito_automatico.checked = c.debito_automatico;
+    f.alias_email.value = c.alias_email ?? ''; f.notas.value = c.notas ?? ''; f.activa.checked = c.activa;
+  }
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    if (!confirm(`¿Eliminar "${c.nombre}" y TODO su historial de vencimientos?\n\nSi solo dejaste de pagarla, mejor destildá "Activa".`)) return;
+    const { error } = await sb.from('cuentas').delete().eq('id', c.id);
+    if (error) return fallo(error, 'eliminar');
+    await Promise.all([cargarCuentas(), cargarMes()]);
+    return;
+  }
+  if (r !== 'ok') return;
+  const datos = {
+    nombre: f.nombre.value.trim(),
+    categoria: f.categoria.value,
+    dia_vencimiento: Number(f.dia_vencimiento.value),
+    monto_estimado: parseMonto(f.monto_estimado.value),
+    medio_pago: f.medio_pago.value.trim() || null,
+    debito_automatico: f.debito_automatico.checked,
+    alias_email: f.alias_email.value.trim() || null,
+    notas: f.notas.value.trim() || null,
+    activa: f.activa.checked,
+  };
+  const { error } = c
+    ? await sb.from('cuentas').update(datos).eq('id', c.id)
+    : await sb.from('cuentas').insert(datos);
+  if (error) return fallo(error);
+  // Una cuenta nueva (o reactivada) se suma al mes en curso
+  await sb.rpc('generar_mes', { p_periodo: iso(primerDia(hoy())) });
+  await sb.rpc('actualizar_debitos');
+  toast(c ? 'Cuenta actualizada' : 'Cuenta creada y agregada a este mes');
+  await Promise.all([cargarCuentas(), cargarMes()]);
+}
+
+// ---------------------------------------------------------------- vista LIQUIDEZ
+function renderSaldos() {
+  const lista = $('#lista-saldos');
+  if (!estado.saldos.length) {
+    lista.innerHTML = '<div class="vacio"><p>Agregá tus cuentas bancarias, efectivo y billeteras para ver cuánto te queda después de pagar.</p></div>';
+  } else {
+    const iconos = { banco: '🏦', efectivo: '💵', billetera: '📱', otro: '•' };
+    lista.innerHTML = estado.saldos.map((s) => {
+      const fecha = new Date(s.actualizado_en);
+      return `
+      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'}" data-saldo="${s.id}">
+        <div class="dia"><b>${iconos[s.tipo] ?? '•'}</b></div>
+        <div class="info">
+          <div class="nombre">${esc(s.nombre)}</div>
+          <div class="sub">Actualizado ${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</div>
+        </div>
+        <div class="monto">${pesos.format(s.saldo)}</div>
+      </div>`;
+    }).join('');
+  }
+  if (estado.vencimientos) renderMes();
+}
+
+$('#lista-saldos').addEventListener('click', (e) => {
+  const it = e.target.closest('[data-saldo]');
+  if (it) editarSaldo(estado.saldos.find((s) => s.id === it.dataset.saldo));
+});
+$('#btn-nuevo-saldo').addEventListener('click', () => editarSaldo(null));
+
+async function editarSaldo(s) {
+  const dlg = $('#dlg-saldo'); const f = $('#form-saldo');
+  f.reset();
+  $('#saldo-titulo').textContent = s ? s.nombre : 'Nuevo saldo';
+  $('#saldo-borrar').hidden = !s;
+  if (s) {
+    f.nombre.value = s.nombre; f.tipo.value = s.tipo;
+    f.saldo.value = montoTexto(s.saldo); f.incluir_en_liquidez.checked = s.incluir_en_liquidez;
+    setTimeout(() => { f.saldo.focus(); f.saldo.select(); }, 50);
+  }
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    if (!confirm(`¿Eliminar "${s.nombre}"?`)) return;
+    const { error } = await sb.from('saldos').delete().eq('id', s.id);
+    if (error) return fallo(error, 'eliminar');
+    return cargarSaldos();
+  }
+  if (r !== 'ok') return;
+  const datos = {
+    nombre: f.nombre.value.trim(),
+    tipo: f.tipo.value,
+    saldo: parseMonto(f.saldo.value) ?? 0,
+    incluir_en_liquidez: f.incluir_en_liquidez.checked,
+    actualizado_en: new Date().toISOString(),
+  };
+  const { error } = s
+    ? await sb.from('saldos').update(datos).eq('id', s.id)
+    : await sb.from('saldos').insert(datos);
+  if (error) return fallo(error);
+  await cargarSaldos();
+}
+
+// ---------------------------------------------------------------- pestañas
+function irATab(tab) {
+  estado.tab = tab;
+  document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
+  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('activa', b.dataset.tab === tab));
+}
+document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => irATab(b.dataset.tab)));
+
+// Al volver a la app (ej. desde otra pestaña o del fondo en el celular), refrescar
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && estado.dentro) {
+    sb.rpc('actualizar_debitos').then(() => Promise.all([cargarSaldos(), cargarMes()]));
+  }
+});
+
+// ---------------------------------------------------------------- PWA
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker:', e));
+}

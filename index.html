@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Vencimientos</title>
+  <meta name="theme-color" content="#1f3a5f">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============ LOGIN ============ -->
+  <section id="vista-login" class="login" hidden>
+    <form id="form-login" class="tarjeta">
+      <h1>Vencimientos</h1>
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Contraseña <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primario" type="submit">Entrar</button>
+      <p class="error" id="login-error"></p>
+    </form>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <div id="vista-app" hidden>
+    <header class="barra">
+      <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
+      <h1 id="titulo-mes">—</h1>
+      <button class="icono" data-mes="1" aria-label="Mes siguiente">›</button>
+    </header>
+
+    <main>
+      <!-- MES -->
+      <section id="tab-mes" class="tab">
+        <div class="resumen">
+          <div class="dato"><span>Falta pagar</span><strong id="r-pendiente">—</strong></div>
+          <div class="dato"><span>Pagado</span><strong id="r-pagado">—</strong></div>
+          <div class="dato"><span>Liquidez</span><strong id="r-liquidez">—</strong></div>
+          <div class="dato"><span>Queda</span><strong id="r-queda">—</strong></div>
+        </div>
+        <div id="lista-mes" class="lista"></div>
+        <div id="mes-vacio" class="vacio" hidden>
+          <p>Este mes todavía no tiene vencimientos.</p>
+          <button class="btn primario" id="btn-generar">Generar el mes</button>
+        </div>
+      </section>
+
+      <!-- CUENTAS -->
+      <section id="tab-cuentas" class="tab" hidden>
+        <div class="acciones"><button class="btn primario" id="btn-nueva-cuenta">+ Nueva cuenta</button></div>
+        <div id="lista-cuentas" class="lista"></div>
+      </section>
+
+      <!-- LIQUIDEZ -->
+      <section id="tab-liquidez" class="tab" hidden>
+        <div class="acciones"><button class="btn primario" id="btn-nuevo-saldo">+ Nueva cuenta / efectivo</button></div>
+        <div id="lista-saldos" class="lista"></div>
+        <p class="ayuda">Tocá un saldo para actualizarlo.</p>
+        <div class="acciones"><button class="btn" id="btn-salir">Cerrar sesión</button></div>
+      </section>
+    </main>
+
+    <nav class="pestanas">
+      <button data-tab="mes" class="activa">📅<span>Mes</span></button>
+      <button data-tab="cuentas">🧾<span>Cuentas</span></button>
+      <button data-tab="liquidez">💰<span>Liquidez</span></button>
+    </nav>
+  </div>
+
+  <!-- ============ DIÁLOGOS ============ -->
+  <dialog id="dlg-venc">
+    <form method="dialog" id="form-venc">
+      <h2 id="venc-titulo">Vencimiento</h2>
+      <label>Monto <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
+      <label>Vence <input name="fecha_vencimiento" type="date" required></label>
+      <label>Estado
+        <select name="estado">
+          <option value="pendiente">Pendiente</option>
+          <option value="pagado">Pagado</option>
+          <option value="debitado">Debitado</option>
+          <option value="a_revisar">A revisar</option>
+        </select>
+      </label>
+      <label>Fecha de pago <input name="fecha_pago" type="date"></label>
+      <label>Notas <input name="notas" autocomplete="off"></label>
+      <div class="botones">
+        <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" formnovalidate>Quitar de este mes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-cuenta">
+    <form method="dialog" id="form-cuenta">
+      <h2 id="cuenta-titulo">Cuenta</h2>
+      <label>Nombre <input name="nombre" required autocomplete="off" placeholder="Visa Banco Nación"></label>
+      <label>Categoría
+        <select name="categoria">
+          <option>Tarjeta</option><option>Servicio</option><option>Impuesto</option>
+          <option>Prepaga</option><option>Expensas</option><option>Alquiler</option>
+          <option>Seguro</option><option>Préstamo</option><option>Suscripción</option><option>Otro</option>
+        </select>
+      </label>
+      <div class="fila">
+        <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
+        <label>Monto estimado <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
+      </div>
+      <label>Medio de pago <input name="medio_pago" autocomplete="off" placeholder="Homebanking, Mercado Pago, efectivo..."></label>
+      <label class="check"><input name="debito_automatico" type="checkbox"> Débito automático</label>
+      <label>Email de facturación (alias) <input name="alias_email" type="email" autocomplete="off" placeholder="opcional"></label>
+      <label>Notas <input name="notas" autocomplete="off"></label>
+      <label class="check"><input name="activa" type="checkbox" checked> Activa (se genera cada mes)</label>
+      <div class="botones">
+        <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" id="cuenta-borrar" formnovalidate>Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-saldo">
+    <form method="dialog" id="form-saldo">
+      <h2 id="saldo-titulo">Saldo</h2>
+      <label>Nombre <input name="nombre" required autocomplete="off" placeholder="Caja de ahorro, Efectivo, Mercado Pago..."></label>
+      <label>Tipo
+        <select name="tipo">
+          <option value="banco">Banco</option><option value="efectivo">Efectivo</option>
+          <option value="billetera">Billetera virtual</option><option value="otro">Otro</option>
+        </select>
+      </label>
+      <label>Saldo actual <input name="saldo" inputmode="decimal" autocomplete="off" required></label>
+      <label class="check"><input name="incluir_en_liquidez" type="checkbox" checked> Sumar a la liquidez</label>
+      <div class="botones">
+        <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" id="saldo-borrar" formnovalidate>Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
