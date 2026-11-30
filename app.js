@@ -240,6 +240,7 @@ async function cargarMes() {
   if (error) return fallo(error, 'cargar el mes');
   estado.vencimientos = data;
   renderMes();
+  renderCuentas();
 }
 async function cargarCuentas() {
   const { data, error } = await sb.from('cuentas').select('*').order('activa', { ascending: false }).order('dia_vencimiento');
@@ -404,9 +405,24 @@ document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click
   cargarMes();
 }));
 
+// Tarjeta de total: pesos grande, dólares abajo
+function datoHTML(titulo, ars, usd, nota = '') {
+  return `<div class="dato"><span>${esc(titulo)}</span><strong>${pesos.format(ars)}</strong>` +
+    `<small class="usd">${fmtUSD(usd)}</small>${nota ? `<small class="nota">${esc(nota)}</small>` : ''}</div>`;
+}
+const sumar = (arr, campo) => arr.reduce((a, x) => a + (Number(x[campo]) || 0), 0);
+
 // ---------------------------------------------------------------- vista CUENTAS
 function renderCuentas() {
   const lista = $('#lista-cuentas');
+  const act = estado.cuentas.filter((c) => c.activa);
+  const inactivas = estado.cuentas.length - act.length;
+  $('#resumen-cuentas').innerHTML = estado.cuentas.length
+    ? datoHTML('Total estimado por mes', sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'),
+        `${act.length} activa${act.length === 1 ? '' : 's'}${inactivas ? ` · ${inactivas} inactiva${inactivas === 1 ? '' : 's'} no suma${inactivas === 1 ? '' : 'n'}` : ''}`) +
+      datoHTML('Real de este mes', sumar(estado.vencimientos, 'monto'), sumar(estado.vencimientos, 'monto_usd'),
+        `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`)
+    : '';
   if (!estado.cuentas.length) {
     lista.innerHTML = '<div class="vacio"><p>Cargá tus tarjetas, servicios e impuestos una sola vez.<br>Después cada mes se generan solos.</p></div>';
     return;
@@ -482,6 +498,14 @@ async function editarCuenta(c) {
 // ---------------------------------------------------------------- vista LIQUIDEZ
 function renderSaldos() {
   const lista = $('#lista-saldos');
+  const suman = estado.saldos.filter((s) => s.incluir_en_liquidez), noSuman = estado.saldos.filter((s) => !s.incluir_en_liquidez);
+  const porMoneda = (arr, m) => arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0);
+  $('#resumen-saldos').innerHTML = estado.saldos.length
+    ? datoHTML('Disponible', porMoneda(suman, 'ARS'), porMoneda(suman, 'USD'), `${suman.length} suman a la liquidez`) +
+      (noSuman.length
+        ? datoHTML('No suman', porMoneda(noSuman, 'ARS'), porMoneda(noSuman, 'USD'), `${noSuman.length} reservado${noSuman.length === 1 ? '' : 's'}`)
+        : datoHTML('Total general', porMoneda(estado.saldos, 'ARS'), porMoneda(estado.saldos, 'USD'), 'todos los saldos'))
+    : '';
   if (!estado.saldos.length) {
     lista.innerHTML = '<div class="vacio"><p>Agregá tus cuentas bancarias, efectivo y billeteras para ver cuánto te queda después de pagar.</p></div>';
   } else {

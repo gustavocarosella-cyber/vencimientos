@@ -1,6 +1,6 @@
 // Service worker: la app abre aunque no haya señal (muestra la última versión guardada).
 // Siempre intenta primero la red, así los cambios publicados se ven enseguida.
-const CACHE = 'vencimientos-v6';
+const CACHE = 'vencimientos-v7';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.json', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
