@@ -74,6 +74,110 @@ const estado = {
   dentro: false,
 };
 
+// ---------------------------------------------------------------- orden de las listas
+const OPCIONES_ORDEN = {
+  mes: [['fecha', 'Fecha de vencimiento'], ['alfa', 'Alfabético'], ['monto', 'Monto (mayor primero)'],
+        ['modif', 'Última modificación'], ['personal', 'Personalizado (como en Cuentas)']],
+  cuentas: [['dia', 'Día de vencimiento'], ['alfa', 'Alfabético'], ['monto', 'Monto estimado'],
+            ['modif', 'Última modificación'], ['personal', 'Personalizado']],
+  saldos: [['moneda', 'Moneda y nombre'], ['alfa', 'Alfabético'], ['monto', 'Saldo (mayor primero)'],
+           ['modif', 'Última actualización'], ['personal', 'Personalizado']],
+};
+const leerPref = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
+const guardarPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } };
+estado.orden = {
+  mes: leerPref('orden.mes', 'fecha'),
+  cuentas: leerPref('orden.cuentas', 'dia'),
+  saldos: leerPref('orden.saldos', 'moneda'),
+};
+estado.reordenando = null; // 'cuentas' | 'saldos' | null
+estado.agruparMes = leerPref('mes.agrupar', '1') === '1';
+
+const cmpTexto = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'es', { sensitivity: 'base', numeric: true });
+const cmpNum = (a, b) => (a ?? Infinity) - (b ?? Infinity);
+const fechaMs = (x) => (x ? new Date(x).getTime() : 0);
+
+function ordenar(lista, arr) {
+  const modo = estado.orden[lista];
+  const nombre = (x) => (lista === 'mes' ? x.cuentas?.nombre : x.nombre);
+  const porNombre = (a, b) => cmpTexto(nombre(a), nombre(b));
+  let cmp;
+  if (modo === 'alfa') cmp = porNombre;
+  else if (modo === 'modif') cmp = (a, b) => fechaMs(b.actualizado_en) - fechaMs(a.actualizado_en) || porNombre(a, b);
+  else if (modo === 'personal') {
+    const ord = (x) => (lista === 'mes' ? x.cuentas?.orden : x.orden);
+    cmp = (a, b) => cmpNum(ord(a), ord(b)) || porNombre(a, b);
+  } else if (modo === 'monto') {
+    if (lista === 'mes') cmp = (a, b) => (Number(b.monto) || 0) - (Number(a.monto) || 0) || (Number(b.monto_usd) || 0) - (Number(a.monto_usd) || 0) || porNombre(a, b);
+    else if (lista === 'cuentas') cmp = (a, b) => (Number(b.monto_estimado) || 0) - (Number(a.monto_estimado) || 0) || (Number(b.monto_estimado_usd) || 0) - (Number(a.monto_estimado_usd) || 0) || porNombre(a, b);
+    else cmp = (a, b) => cmpTexto(a.moneda, b.moneda) || Number(b.saldo) - Number(a.saldo) || porNombre(a, b);
+  } else if (modo === 'dia') cmp = (a, b) => a.dia_vencimiento - b.dia_vencimiento || porNombre(a, b);
+  else if (modo === 'moneda') cmp = (a, b) => cmpTexto(a.moneda, b.moneda) || porNombre(a, b);
+  else cmp = (a, b) => cmpTexto(a.fecha_vencimiento, b.fecha_vencimiento) || porNombre(a, b); // fecha
+  const res = [...arr].sort(cmp);
+  // En Cuentas, las inactivas siempre al final
+  if (lista === 'cuentas') return [...res.filter((c) => c.activa), ...res.filter((c) => !c.activa)];
+  return res;
+}
+
+function prepararSelectorOrden(lista, render) {
+  const sel = $(`#orden-${lista}`);
+  sel.innerHTML = OPCIONES_ORDEN[lista].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  sel.value = estado.orden[lista];
+  const btn = $(`#reordenar-${lista}`);
+  const actualizarBoton = () => { if (btn) btn.hidden = estado.orden[lista] !== 'personal'; };
+  actualizarBoton();
+  sel.addEventListener('change', () => {
+    if (estado.reordenando === lista) terminarReordenar(lista, false);
+    estado.orden[lista] = sel.value;
+    guardarPref(`orden.${lista}`, sel.value);
+    actualizarBoton();
+    render();
+  });
+  if (btn) btn.addEventListener('click', () => (estado.reordenando === lista ? terminarReordenar(lista, true) : empezarReordenar(lista)));
+}
+
+function empezarReordenar(lista) {
+  estado.reordenando = lista;
+  const btn = $(`#reordenar-${lista}`);
+  btn.textContent = '✓ Listo'; btn.classList.add('activo');
+  $(`#orden-${lista}`).disabled = true;
+  (lista === 'cuentas' ? renderCuentas : renderSaldos)();
+}
+
+async function terminarReordenar(lista, guardar) {
+  estado.reordenando = null;
+  const btn = $(`#reordenar-${lista}`);
+  btn.textContent = '↕ Reordenar'; btn.classList.remove('activo');
+  $(`#orden-${lista}`).disabled = false;
+  if (guardar) {
+    const arr = lista === 'cuentas' ? estado.cuentas : estado.saldos;
+    const ids = ordenar(lista, arr).map((x) => x.id);
+    const { error } = await sb.rpc(lista === 'cuentas' ? 'reordenar_cuentas' : 'reordenar_saldos', { p_ids: ids });
+    if (error) fallo(error, 'guardar el orden'); else toast('Orden guardado');
+    if (lista === 'cuentas') { await cargarCuentas(); await cargarMes(); } else await cargarSaldos();
+  } else (lista === 'cuentas' ? renderCuentas : renderSaldos)();
+}
+
+// Mueve un elemento una posición arriba (-1) o abajo (+1) dentro del orden personalizado
+function mover(lista, id, dir) {
+  const arr = lista === 'cuentas' ? estado.cuentas : estado.saldos;
+  const vista = ordenar(lista, arr);
+  const i = vista.findIndex((x) => x.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= vista.length) return;
+  if (lista === 'cuentas' && vista[i].activa !== vista[j].activa) return;
+  [vista[i], vista[j]] = [vista[j], vista[i]];
+  vista.forEach((x, k) => (x.orden = k + 1));
+  (lista === 'cuentas' ? renderCuentas : renderSaldos)();
+}
+
+function flechasHTML(lista, x, i, total) {
+  return `<div class="flechas">
+    <button data-mover="-1" data-id="${x.id}" ${i === 0 ? 'disabled' : ''} aria-label="Subir">▲</button>
+    <button data-mover="1" data-id="${x.id}" ${i === total - 1 ? 'disabled' : ''} aria-label="Bajar">▼</button>
+  </div>`;
+}
+
 // ---------------------------------------------------------------- sesión
 sb.auth.onAuthStateChange((evento, sesion) => {
   if (sesion && !estado.dentro) { estado.dentro = true; setTimeout(entrar, 0); }
@@ -111,7 +215,7 @@ async function entrar() {
 async function cargarMes() {
   $('#titulo-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico)')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden)')
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -166,8 +270,9 @@ function itemVenc(v) {
 
 function renderMes() {
   const vs = estado.vencimientos;
-  const pendientes = vs.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
-  const hechos = vs.filter((v) => v.estado === 'pagado' || v.estado === 'debitado');
+  const ord = ordenar('mes', vs);
+  const pendientes = ord.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
+  const hechos = ord.filter((v) => v.estado === 'pagado' || v.estado === 'debitado');
   const suma = (arr, campo = 'monto') => arr.reduce((a, v) => a + (Number(v[campo]) || 0), 0);
   const enLiq = estado.saldos.filter((s) => s.incluir_en_liquidez);
   const liqARS = enLiq.filter((s) => (s.moneda ?? 'ARS') === 'ARS').reduce((a, s) => a + Number(s.saldo), 0);
@@ -190,13 +295,17 @@ function renderMes() {
 
   const sinMonto = pendientes.filter((v) => v.monto == null && v.monto_usd == null).length;
   let html = '';
-  if (pendientes.length) {
-    html += `<div class="grupo">Por pagar (${pendientes.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>`;
-    html += pendientes.map(itemVenc).join('');
-  }
-  if (hechos.length) {
-    html += `<div class="grupo">Pagado (${hechos.length})</div>`;
-    html += hechos.map(itemVenc).join('');
+  if (!estado.agruparMes) {
+    if (ord.length) html += `<div class="grupo">Todos (${ord.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>` + ord.map(itemVenc).join('');
+  } else {
+    if (pendientes.length) {
+      html += `<div class="grupo">Por pagar (${pendientes.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>`;
+      html += pendientes.map(itemVenc).join('');
+    }
+    if (hechos.length) {
+      html += `<div class="grupo">Pagado (${hechos.length})</div>`;
+      html += hechos.map(itemVenc).join('');
+    }
   }
   $('#lista-mes').innerHTML = html;
   $('#mes-vacio').hidden = vs.length > 0;
@@ -274,7 +383,11 @@ function renderCuentas() {
     lista.innerHTML = '<div class="vacio"><p>Cargá tus tarjetas, servicios e impuestos una sola vez.<br>Después cada mes se generan solos.</p></div>';
     return;
   }
-  lista.innerHTML = estado.cuentas.map((c) => `
+  const re = estado.reordenando === 'cuentas';
+  lista.classList.toggle('reordenando', re);
+  const vista = ordenar('cuentas', estado.cuentas);
+  const activas = vista.filter((c) => c.activa).length;
+  lista.innerHTML = vista.map((c, i) => `
     <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
       <div class="dia"><b>${c.dia_vencimiento}</b><small>día</small></div>
       <div class="info">
@@ -282,10 +395,14 @@ function renderCuentas() {
         <div class="sub">${esc([c.categoria, c.medio_pago].filter(Boolean).join(' · '))}</div>
       </div>
       <div class="monto">${c.monto_estimado == null && c.monto_estimado_usd == null ? '—' : montoHTML(c.monto_estimado, c.monto_estimado_usd).html}</div>
+      ${re ? (c.activa ? flechasHTML('cuentas', c, i, activas) : flechasHTML('cuentas', c, i - activas, vista.length - activas)) : ''}
     </div>`).join('');
 }
 
 $('#lista-cuentas').addEventListener('click', (e) => {
+  const mv = e.target.closest('[data-mover]');
+  if (mv) return mover('cuentas', mv.dataset.id, Number(mv.dataset.mover));
+  if (estado.reordenando === 'cuentas') return;
   const it = e.target.closest('[data-cuenta]');
   if (it) editarCuenta(estado.cuentas.find((c) => c.id === it.dataset.cuenta));
 });
@@ -341,7 +458,10 @@ function renderSaldos() {
     lista.innerHTML = '<div class="vacio"><p>Agregá tus cuentas bancarias, efectivo y billeteras para ver cuánto te queda después de pagar.</p></div>';
   } else {
     const iconos = { banco: '🏦', efectivo: '💵', billetera: '📱', otro: '•' };
-    lista.innerHTML = estado.saldos.map((s) => {
+    const re = estado.reordenando === 'saldos';
+    lista.classList.toggle('reordenando', re);
+    const vista = ordenar('saldos', estado.saldos);
+    lista.innerHTML = vista.map((s, i) => {
       const fecha = new Date(s.actualizado_en);
       return `
       <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'}" data-saldo="${s.id}">
@@ -351,6 +471,7 @@ function renderSaldos() {
           <div class="sub">Actualizado ${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</div>
         </div>
         <div class="monto">${s.moneda === 'USD' ? fmtUSD(s.saldo) : pesos.format(s.saldo)}</div>
+        ${re ? flechasHTML('saldos', s, i, vista.length) : ''}
       </div>`;
     }).join('');
   }
@@ -358,6 +479,9 @@ function renderSaldos() {
 }
 
 $('#lista-saldos').addEventListener('click', (e) => {
+  const mv = e.target.closest('[data-mover]');
+  if (mv) return mover('saldos', mv.dataset.id, Number(mv.dataset.mover));
+  if (estado.reordenando === 'saldos') return;
   const it = e.target.closest('[data-saldo]');
   if (it) editarSaldo(estado.saldos.find((s) => s.id === it.dataset.saldo));
 });
@@ -398,6 +522,7 @@ async function editarSaldo(s) {
 
 // ---------------------------------------------------------------- pestañas
 function irATab(tab) {
+  if (estado.reordenando && estado.reordenando !== tab.replace('liquidez', 'saldos')) terminarReordenar(estado.reordenando, false);
   estado.tab = tab;
   document.querySelectorAll('.tab').forEach((t) => (t.hidden = t.id !== `tab-${tab}`));
   document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('activa', b.dataset.tab === tab));
@@ -410,6 +535,16 @@ document.addEventListener('visibilitychange', () => {
     sb.rpc('actualizar_debitos').then(() => Promise.all([cargarSaldos(), cargarMes()]));
   }
 });
+
+prepararSelectorOrden('mes', () => renderMes());
+$('#agrupar-mes').checked = estado.agruparMes;
+$('#agrupar-mes').addEventListener('change', (e) => {
+  estado.agruparMes = e.target.checked;
+  guardarPref('mes.agrupar', e.target.checked ? '1' : '0');
+  renderMes();
+});
+prepararSelectorOrden('cuentas', () => renderCuentas());
+prepararSelectorOrden('saldos', () => renderSaldos());
 
 // ---------------------------------------------------------------- PWA
 if ('serviceWorker' in navigator) {

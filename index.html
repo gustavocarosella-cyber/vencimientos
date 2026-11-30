@@ -42,6 +42,11 @@
           <div class="dato"><span>Liquidez</span><strong id="r-liquidez">—</strong><small id="r-liquidez-usd" class="usd"></small></div>
           <div class="dato"><span>Queda</span><strong id="r-queda">—</strong><small id="r-queda-usd" class="usd"></small></div>
         </div>
+        <div class="acciones">
+          <label class="orden">Ordenar <select id="orden-mes"></select></label>
+          <span class="flex"></span>
+          <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
+        </div>
         <div id="lista-mes" class="lista"></div>
         <div id="mes-vacio" class="vacio" hidden>
           <p>Este mes todavía no tiene vencimientos.</p>
@@ -51,13 +56,23 @@
 
       <!-- CUENTAS -->
       <section id="tab-cuentas" class="tab" hidden>
-        <div class="acciones"><button class="btn primario" id="btn-nueva-cuenta">+ Nueva cuenta</button></div>
+        <div class="acciones">
+          <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
+          <span class="flex"></span>
+          <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
+          <button class="btn primario" id="btn-nueva-cuenta">+ Nueva</button>
+        </div>
         <div id="lista-cuentas" class="lista"></div>
       </section>
 
       <!-- LIQUIDEZ -->
       <section id="tab-liquidez" class="tab" hidden>
-        <div class="acciones"><button class="btn primario" id="btn-nuevo-saldo">+ Nueva cuenta / efectivo</button></div>
+        <div class="acciones">
+          <label class="orden">Ordenar <select id="orden-saldos"></select></label>
+          <span class="flex"></span>
+          <button class="btn" id="reordenar-saldos" hidden>↕ Reordenar</button>
+          <button class="btn primario" id="btn-nuevo-saldo">+ Nuevo</button>
+        </div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
         <div class="acciones"><button class="btn" id="btn-salir">Cerrar sesión</button></div>
