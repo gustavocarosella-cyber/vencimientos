@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '25'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '26'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -311,7 +311,7 @@ function itemVenc(v, flechas = '') {
     <div class="item ${clase}" data-venc="${v.id}">
       <div class="dia"><b>${f.getDate()}</b><small>${DIAS[f.getDay()]}</small></div>
       <div class="info">
-        <div class="nombre">${esc(c.nombre)}${chips.join('')}</div>
+        <div class="nombre">${resaltar(c.nombre)}${chips.join('')}</div>
         <div class="sub">${esc(sub)}</div>
       </div>
       <div class="monto ${m.clase}">${m.html}</div>
@@ -376,7 +376,8 @@ function renderMes() {
       html += hechos.map((v) => itemVenc(v)).join('');
     }
   }
-  if (!t.vs.length && estado.vencimientos.length) html = '<div class="vacio"><p>Ningún vencimiento coincide con el filtro.</p></div>';
+  if (!t.vs.length && estado.vencimientos.length) html = `<div class="vacio"><p>Ningún vencimiento de este mes coincide con ${estado.busqueda ? 'la búsqueda' : 'el filtro'}.</p></div>`;
+  $('#buscar-todo').hidden = normalizar(estado.busqueda).length < 2;
   $('#lista-mes').innerHTML = html;
   actualizarCompactos();
   $('#mes-vacio').hidden = estado.vencimientos.length > 0;
@@ -515,7 +516,7 @@ document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click
   const barraMes = $('.barra');
   let x0 = null, y0 = null, t0 = 0;
   barraMes.addEventListener('touchstart', (e) => {
-    if (e.touches.length !== 1 || estado.tab !== 'mes') { x0 = null; return; }
+    if (e.touches.length !== 1 || estado.tab !== 'mes' || e.target.closest('.busqueda')) { x0 = null; return; }
     x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now();
   }, { passive: true });
   barraMes.addEventListener('touchend', (e) => {
@@ -528,7 +529,7 @@ document.querySelectorAll('[data-mes]').forEach((b) => b.addEventListener('click
   let acumulado = 0, espera = 0;
   barraMes.addEventListener('wheel', (e) => {
     const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : (e.shiftKey ? e.deltaY : 0);
-    if (!dx || estado.tab !== 'mes') return;
+    if (!dx || estado.tab !== 'mes' || e.target.closest('.busqueda')) return;
     e.preventDefault();
     if (Date.now() < espera) return;
     acumulado += dx;
@@ -570,10 +571,10 @@ function renderCuentas() {
   queueMicrotask(actualizarCompactos);
   const lista = $('#lista-cuentas');
   renderFiltrosActivos('cuentas');
-  const base = filtrar('cuentas', estado.cuentas);
+  const base = buscar(filtrar('cuentas', estado.cuentas));
   const act = base.filter((c) => c.activa);
   const inactivas = base.length - act.length;
-  const realMes = filtrar('mes', estado.vencimientos, estado.filtros.cuentas);
+  const realMes = buscar(filtrar('mes', estado.vencimientos, estado.filtros.cuentas));
   $('#resumen-cuentas').innerHTML = estado.cuentas.length
     ? datoHTML('Total estimado por mes', estimadoMensual(act, 'monto_estimado'), estimadoMensual(act, 'monto_estimado_usd'),
         `${act.length} activa${act.length === 1 ? '' : 's'}${act.some((c) => pasoDe(c) > 1) ? ' · no mensuales prorrateadas' : ''}${inactivas ? ` · ${inactivas} inactiva${inactivas === 1 ? '' : 's'} no suma${inactivas === 1 ? '' : 'n'}` : ''}`) +
@@ -584,7 +585,7 @@ function renderCuentas() {
     lista.innerHTML = '<div class="vacio"><p>Cargá tus tarjetas, servicios e impuestos una sola vez.<br>Después cada mes se generan solos.</p></div>';
     return;
   }
-  if (!base.length) { lista.innerHTML = '<div class="vacio"><p>Ninguna cuenta coincide con el filtro.</p></div>'; return; }
+  if (!base.length) { lista.innerHTML = `<div class="vacio"><p>Ninguna cuenta coincide con ${estado.busqueda ? 'la búsqueda' : 'el filtro'}.</p></div>`; return; }
   const re = estado.reordenando === 'cuentas';
   lista.classList.toggle('reordenando', re);
   const vista = ordenar('cuentas', base);
@@ -593,7 +594,7 @@ function renderCuentas() {
     <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
       <div class="dia"><b>${c.dia_vencimiento}</b><small>día</small></div>
       <div class="info">
-        <div class="nombre">${esc(c.nombre)}${textoFrecuencia(c) ? `<span class="chip frec">${esc(textoFrecuencia(c))}</span>` : ''}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
+        <div class="nombre">${resaltar(c.nombre)}${textoFrecuencia(c) ? `<span class="chip frec">${esc(textoFrecuencia(c))}</span>` : ''}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
         <div class="sub">${esc([c.categoria, c.medio_pago].filter(Boolean).join(' · '))}</div>
       </div>
       <div class="monto">${c.monto_estimado == null && c.monto_estimado_usd == null ? '—' : montoHTML(c.monto_estimado, c.monto_estimado_usd).html}</div>
@@ -690,13 +691,14 @@ async function editarCuenta(c) {
 function renderSaldos() {
   queueMicrotask(actualizarCompactos);
   const lista = $('#lista-saldos');
-  const suman = estado.saldos.filter((s) => s.incluir_en_liquidez), noSuman = estado.saldos.filter((s) => !s.incluir_en_liquidez);
+  const visibles = buscar(estado.saldos);
+  const suman = visibles.filter((s) => s.incluir_en_liquidez), noSuman = visibles.filter((s) => !s.incluir_en_liquidez);
   const porMoneda = (arr, m) => arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0);
   $('#resumen-saldos').innerHTML = estado.saldos.length
     ? datoHTML('Disponible', porMoneda(suman, 'ARS'), porMoneda(suman, 'USD'), `${suman.length} suman a la liquidez`) +
       (noSuman.length
         ? datoHTML('No suman', porMoneda(noSuman, 'ARS'), porMoneda(noSuman, 'USD'), `${noSuman.length} reservado${noSuman.length === 1 ? '' : 's'}`)
-        : datoHTML('Total general', porMoneda(estado.saldos, 'ARS'), porMoneda(estado.saldos, 'USD'), 'todos los saldos'))
+        : datoHTML('Total general', porMoneda(visibles, 'ARS'), porMoneda(visibles, 'USD'), 'todos los saldos'))
     : '';
   if (!estado.saldos.length) {
     lista.innerHTML = '<div class="vacio"><p>Agregá tus cuentas bancarias, efectivo y billeteras para ver cuánto te queda después de pagar.</p></div>';
@@ -704,14 +706,15 @@ function renderSaldos() {
     const iconos = { banco: '🏦', efectivo: '💵', billetera: '📱', otro: '•' };
     const re = estado.reordenando === 'saldos';
     lista.classList.toggle('reordenando', re);
-    const vista = ordenar('saldos', estado.saldos);
-    lista.innerHTML = vista.map((s, i) => {
+    const vista = ordenar('saldos', visibles);
+    if (!vista.length) lista.innerHTML = '<div class="vacio"><p>Ningún saldo coincide con la búsqueda.</p></div>';
+    else lista.innerHTML = vista.map((s, i) => {
       const fecha = new Date(s.actualizado_en);
       return `
       <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'}" data-saldo="${s.id}">
         <div class="dia"><b>${iconos[s.tipo] ?? '•'}</b></div>
         <div class="info">
-          <div class="nombre">${esc(s.nombre)}</div>
+          <div class="nombre">${resaltar(s.nombre)}</div>
           <div class="sub">Actualizado ${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</div>
         </div>
         <div class="monto">${s.moneda === 'USD' ? fmtUSD(s.saldo) : pesos.format(s.saldo)}</div>
@@ -862,8 +865,8 @@ function tablaMes() {
 }
 
 function tablaCuentas() {
-  const vista = ordenar('cuentas', filtrar('cuentas', estado.cuentas)), act = vista.filter((c) => c.activa);
-  const realMes = filtrar('mes', estado.vencimientos, estado.filtros.cuentas);
+  const vista = ordenar('cuentas', buscar(filtrar('cuentas', estado.cuentas))), act = vista.filter((c) => c.activa);
+  const realMes = buscar(filtrar('mes', estado.vencimientos, estado.filtros.cuentas));
   const filtro = describirFiltro('cuentas');
   return {
     titulo: 'Cuentas',
@@ -889,7 +892,7 @@ function tablaCuentas() {
 }
 
 function tablaSaldos() {
-  const vista = ordenar('saldos', estado.saldos);
+  const vista = ordenar('saldos', buscar(estado.saldos));
   const tot = (arr, m) => redondear(arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
   const suman = vista.filter((s) => s.incluir_en_liquidez), noSuman = vista.filter((s) => !s.incluir_en_liquidez);
   const totales = [['Disponible (suman)', null, null, tot(suman, 'ARS'), tot(suman, 'USD'), null, null]];
@@ -1244,7 +1247,7 @@ function filtrar(lista, arr, f = estado.filtros[lista]) {
 
 // Totales del mes con el filtro aplicado; si el filtro es por medios vinculados, la liquidez es la de esas cuentas
 function calcularMes() {
-  const vs = filtrar('mes', estado.vencimientos);
+  const vs = buscar(filtrar('mes', estado.vencimientos));
   const esHecho = (v) => v.estado === 'pagado' || v.estado === 'debitado';
   const pend = vs.filter((v) => !esHecho(v)), hechos = vs.filter(esHecho);
   const fm = estado.filtros.mes;
@@ -1340,6 +1343,109 @@ async function copiarUnico(v) {
   toast(`Copiado a ${MESES[m - 1]} ${y}`);
   await cargarMes();
 }
+
+// ---------------------------------------------------------------- buscador
+estado.busqueda = '';
+// Sin tildes ni mayúsculas
+const normalizar = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const soloDigitos = (s) => String(s ?? '').replace(/\D/g, '');
+
+function textoBuscable(x) {
+  if (x.fecha_vencimiento) // vencimiento
+    return [x.cuentas?.nombre ?? x.nombre, x.cuentas?.categoria ?? x.categoria, x.cuentas?.medio_pago ?? x.medio_pago, x.notas];
+  if ('dia_vencimiento' in x) return [x.nombre, x.categoria, x.medio_pago, x.notas, x.alias_email, textoFrecuencia(x)]; // cuenta
+  return [x.nombre]; // saldo: solo por nombre
+}
+const montosDe = (x) => [x.monto, x.monto_usd, x.monto_estimado, x.monto_estimado_usd, x.saldo].filter((n) => n != null);
+
+// Todas las palabras tienen que aparecer; un número busca también en los montos (45000, 45.000 y 45.000,50 coinciden)
+function coincide(x, q) {
+  const palabras = normalizar(q).split(/\s+/).filter(Boolean);
+  if (!palabras.length) return true;
+  const texto = normalizar(textoBuscable(x).filter(Boolean).join(' · '));
+  const montos = montosDe(x).map((n) => String(Math.trunc(Math.abs(Number(n)))));
+  return palabras.every((p) => texto.includes(p) || (/\d/.test(p) && soloDigitos(p).length >= 2 &&
+    montos.some((m) => m.startsWith(soloDigitos(p.split(',')[0])))));
+}
+const buscar = (arr) => (estado.busqueda ? arr.filter((x) => coincide(x, estado.busqueda)) : arr);
+
+const barraBusqueda = $('#barra-busqueda'), campoBuscar = $('#buscar'), btnBuscar = $('#btn-buscar');
+function abrirBuscador() {
+  barraBusqueda.hidden = false;
+  btnBuscar.setAttribute('aria-expanded', 'true');
+  campoBuscar.focus();
+}
+function cerrarBuscador() {
+  barraBusqueda.hidden = true;
+  btnBuscar.setAttribute('aria-expanded', 'false');
+  campoBuscar.value = '';
+  if (estado.busqueda) { estado.busqueda = ''; renderMes(); renderCuentas(); renderSaldos(); }
+}
+btnBuscar.addEventListener('click', () => (barraBusqueda.hidden ? abrirBuscador() : cerrarBuscador()));
+$('#buscar-cerrar').addEventListener('click', cerrarBuscador);
+let esperaBusqueda;
+campoBuscar.addEventListener('input', () => {
+  clearTimeout(esperaBusqueda);
+  esperaBusqueda = setTimeout(() => { estado.busqueda = campoBuscar.value; renderMes(); renderCuentas(); renderSaldos(); }, 150);
+});
+campoBuscar.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cerrarBuscador();
+  if (e.key === 'Enter') campoBuscar.blur(); // en el celular baja el teclado
+});
+
+// Resaltar lo buscado en un texto ya escapado
+function resaltar(texto) {
+  const t = esc(texto), q = normalizar(estado.busqueda);
+  if (!q) return t;
+  const plano = normalizar(texto);
+  let out = '', i = 0;
+  for (const p of q.split(/\s+/).filter((x) => x && !/^\d/.test(x))) {
+    const k = plano.indexOf(p, i);
+    if (k < 0) continue;
+    out += esc(texto.slice(i, k)) + '<mark>' + esc(texto.slice(k, k + p.length)) + '</mark>';
+    i = k + p.length;
+  }
+  return out ? out + esc(texto.slice(i)) : t;
+}
+
+// Buscar en todos los meses (trae todo el historial una vez y filtra acá: sin tildes ni mayúsculas)
+$('#btn-buscar-todo').addEventListener('click', async () => {
+  const q = estado.busqueda;
+  const { data, error } = await sb.from('vencimientos')
+    .select('id, periodo, fecha_vencimiento, monto, monto_usd, estado, nombre, categoria, medio_pago, notas, cuenta_id, cuentas(nombre, categoria, medio_pago)')
+    .order('fecha_vencimiento', { ascending: false }).limit(5000);
+  if (error) return fallo(error, 'buscar');
+  const encontrados = data.filter((v) => coincide(v, q));
+  const porMes = new Map();
+  encontrados.forEach((v) => { if (!porMes.has(v.periodo)) porMes.set(v.periodo, []); porMes.get(v.periodo).push(v); });
+  const totA = sumar(encontrados, 'monto'), totU = sumar(encontrados, 'monto_usd');
+  $('#resultados-titulo').textContent = `«${q.trim()}» en todos los meses`;
+  $('#resultados-resumen').textContent = encontrados.length
+    ? `${encontrados.length} resultado${encontrados.length === 1 ? '' : 's'} en ${porMes.size} mes${porMes.size === 1 ? '' : 'es'} · total ${pesos.format(totA)}${tieneUSD(totU) ? ` + ${fmtUSD(totU)}` : ''}. Tocá uno para ir a ese mes.`
+    : 'No hay vencimientos que coincidan en ningún mes.';
+  $('#resultados-lista').innerHTML = [...porMes.entries()].map(([per, vs]) => {
+    const [y, m] = per.split('-').map(Number);
+    return `<div class="r-mes"><span>${MESES[m - 1]} ${y}</span><span>${pesos.format(sumar(vs, 'monto'))}</span></div>` + vs.map((v) => {
+      const nom = v.cuentas?.nombre ?? v.nombre ?? '';
+      const est = v.estado === 'pagado' || v.estado === 'debitado' ? ESTADOS[v.estado] : claseVenc(v) === 'vencido' ? 'Vencido' : ESTADOS[v.estado];
+      return `<button type="button" class="resultado" data-ir="${per}">
+        <span class="r-fecha">${v.fecha_vencimiento.slice(8, 10)}/${v.fecha_vencimiento.slice(5, 7)}</span>
+        <span class="r-info"><span class="r-nom">${resaltar(nom)}</span><span class="r-sub">${esc([v.cuentas?.medio_pago ?? v.medio_pago, est].filter(Boolean).join(' · '))}</span></span>
+        <span class="r-monto">${v.monto != null ? pesos.format(v.monto) : '—'}${tieneUSD(v.monto_usd) ? `<small>+ ${fmtUSD(v.monto_usd)}</small>` : ''}</span>
+      </button>`;
+    }).join('');
+  }).join('');
+  abrirDialogo($('#dlg-resultados'));
+});
+$('#resultados-lista').addEventListener('click', (e) => {
+  const r = e.target.closest('[data-ir]');
+  if (!r) return;
+  $('#dlg-resultados').close('cerrar');
+  const [y, m] = r.dataset.ir.split('-').map(Number);
+  const destino = new Date(y, m - 1, 1);
+  const paso = (destino.getFullYear() - estado.periodo.getFullYear()) * 12 + destino.getMonth() - estado.periodo.getMonth();
+  if (paso) cambiarMes(paso);
+});
 
 // ---------------------------------------------------------------- botón flotante + (celular)
 const fab = $('#fab');

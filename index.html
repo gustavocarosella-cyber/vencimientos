@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=25">
+  <link rel="stylesheet" href="styles.css?v=26">
 </head>
 <body>
 
@@ -53,9 +53,16 @@
           <button class="descargar" data-exportar="actual" data-formato="xlsx" title="Descargar en Excel">⬇ Excel</button>
           <button class="descargar" data-exportar="actual" data-formato="pdf" title="Descargar en PDF">⬇ PDF</button>
         </div>
+        <button class="icono-chico" id="btn-buscar" aria-label="Buscar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+        </button>
         <button class="icono-chico solo-cel" id="btn-plegar" data-plegar aria-label="Ocultar o mostrar los totales">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="16" rx="3"/><path d="M8 13.5l4-4 4 4"/></svg>
         </button>
+      </div>
+      <div class="busqueda" id="barra-busqueda" hidden>
+        <input id="buscar" type="search" placeholder="Buscar por nombre, categoría, medio, notas o monto…" autocomplete="off" enterkeyhint="search" aria-label="Buscar">
+        <button class="icono-chico" id="buscar-cerrar" aria-label="Cerrar búsqueda">✕</button>
       </div>
     </header>
     <div id="menu" class="menu" role="menu" hidden></div>
@@ -82,6 +89,7 @@
         </div>
         </div>
         <div id="lista-mes" class="lista"></div>
+        <div class="buscar-todo" id="buscar-todo" hidden><button class="btn" id="btn-buscar-todo">🔍 Buscar en todos los meses</button></div>
         <div id="mes-vacio" class="vacio" hidden>
           <p>Este mes todavía no tiene vencimientos.</p>
           <button class="btn primario" id="btn-generar">Generar el mes</button>
@@ -292,6 +300,15 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-resultados">
+    <form method="dialog" id="form-resultados">
+      <h2 id="resultados-titulo">Resultados</h2>
+      <p class="ayuda-dlg" id="resultados-resumen"></p>
+      <div class="lista-resultados" id="resultados-lista"></div>
+      <div class="botones"><button class="btn primario" value="cerrar">Cerrar</button></div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-copiar">
     <form method="dialog" id="form-copiar">
       <h2>Copiar a otro mes</h2>
@@ -307,6 +324,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=25"></script>
+  <script type="module" src="app.js?v=26"></script>
 </body>
 </html>

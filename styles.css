@@ -341,3 +341,24 @@ dialog legend { font-size: 13px; color: var(--gris); padding: 0 4px; }
 .fila-config select { padding: 6px 8px; font-size: 14px; }
 .chip.frec { background: var(--verde-claro); color: var(--verde); }
 #meses-frecuencia { margin-top: 6px; }
+
+/* ---------- Buscador ---------- */
+.barra .busqueda { grid-column: 1 / -1; display: flex; gap: 6px; align-items: center; padding: 2px 2px 4px; }
+.barra .busqueda input { flex: 1; min-width: 0; background: rgba(255,255,255,.95); color: #1b2430; border: 0; border-radius: 10px; padding: 9px 12px; font-size: 16px; }
+:root[data-tema="oscuro"] .barra .busqueda input { background: var(--tarjeta); color: var(--texto); border: 1px solid var(--borde); }
+#btn-buscar[aria-expanded="true"] { background: rgba(255,255,255,.18); }
+.buscar-todo { display: flex; justify-content: center; margin: 14px 0; }
+.lista-resultados { display: grid; gap: 4px; max-height: min(60vh, 520px); overflow: auto; }
+.lista-resultados .r-mes { font-size: 12px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; margin: 10px 2px 2px; display: flex; }
+.lista-resultados .r-mes span:last-child { margin-left: auto; font-weight: 600; color: var(--texto); text-transform: none; }
+.resultado { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; background: var(--fondo); border: 1px solid var(--borde);
+  border-radius: 10px; padding: 8px 10px; font: inherit; color: var(--texto); cursor: pointer; }
+.resultado:hover { border-color: var(--azul); }
+.resultado .r-fecha { width: 42px; flex: none; font-size: 13px; color: var(--gris); font-variant-numeric: tabular-nums; }
+.resultado .r-info { flex: 1; min-width: 0; }
+.resultado .r-nom { font-weight: 600; overflow-wrap: break-word; }
+.resultado .r-sub { font-size: 12.5px; color: var(--gris); }
+.resultado .r-monto { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; }
+.resultado .r-monto small { display: block; font-size: 12px; opacity: .8; }
+mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.resultado .r-nom, .resultado .r-sub { display: block; }
