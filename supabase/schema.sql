@@ -456,3 +456,86 @@ revoke execute on function public.renombrar_categoria(uuid, text), public.renomb
                            public.borrar_categoria(uuid), public.borrar_medio(uuid) from public, anon;
 grant  execute on function public.renombrar_categoria(uuid, text), public.renombrar_medio(uuid, text),
                            public.borrar_categoria(uuid), public.borrar_medio(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 10) FRECUENCIA DE LAS CUENTAS (v1.6)
+-- ---------------------------------------------------------------------
+-- Frecuencia de las cuentas: mensual, bimestral, trimestral, cuatrimestral, semestral o anual
+alter table public.cuentas add column if not exists frecuencia text not null default 'mensual';
+alter table public.cuentas drop constraint if exists cuentas_frecuencia_valida;
+alter table public.cuentas add constraint cuentas_frecuencia_valida
+  check (frecuencia in ('mensual','bimestral','trimestral','cuatrimestral','semestral','anual'));
+alter table public.cuentas add column if not exists mes_inicio smallint check (mes_inicio between 1 and 12);
+
+-- ¿Le toca vencer en el mes p a una cuenta con esta frecuencia y mes de referencia?
+create or replace function public.toca_en_mes(p_frecuencia text, p_mes_inicio smallint, p_periodo date)
+returns boolean language sql immutable set search_path = public as $$
+  select mod(extract(month from p_periodo)::int - coalesce(p_mes_inicio, 1) + 12,
+             case p_frecuencia when 'bimestral' then 2 when 'trimestral' then 3 when 'cuatrimestral' then 4
+                               when 'semestral' then 6 when 'anual' then 12 else 1 end) = 0
+$$;
+
+create or replace function public.generar_mes(p_periodo date default null)
+returns integer
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_periodo date := date_trunc('month', coalesce(p_periodo, public.hoy_ar()))::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, origen)
+  select c.user_id,
+         c.id,
+         v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         coalesce(
+           (select v.monto
+              from public.vencimientos v
+             where v.cuenta_id = c.id
+               and v.periodo < v_periodo
+               and v.monto is not null
+             order by v.periodo desc
+             limit 1),
+           c.monto_estimado),
+         case when ant.id is not null then ant.monto_usd else c.monto_estimado_usd end,
+         'auto'
+    from public.cuentas c
+    left join lateral (
+          select v.id, v.monto_usd
+            from public.vencimientos v
+           where v.cuenta_id = c.id
+             and v.periodo < v_periodo
+           order by v.periodo desc
+           limit 1) ant on true
+   where c.activa
+     and c.user_id = auth.uid()
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+  on conflict (cuenta_id, periodo) do nothing;
+
+  get diagnostics v_creados = row_count;
+  return v_creados;
+end;
+$$;
+
+-- Al cambiar la frecuencia: quita los vencimientos automáticos pendientes (de este mes en adelante) que ya no corresponden
+create or replace function public.ajustar_frecuencia(p_cuenta uuid)
+returns integer language plpgsql security invoker set search_path = public as $$
+declare v_n int;
+begin
+  delete from public.vencimientos v
+   using public.cuentas c
+   where c.id = p_cuenta and c.user_id = auth.uid()
+     and v.cuenta_id = c.id
+     and v.periodo >= date_trunc('month', public.hoy_ar())::date
+     and v.estado = 'pendiente' and v.origen = 'auto'
+     and not public.toca_en_mes(c.frecuencia, c.mes_inicio, v.periodo);
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+
+revoke execute on function public.ajustar_frecuencia(uuid) from public, anon;
+grant  execute on function public.ajustar_frecuencia(uuid), public.toca_en_mes(text, smallint, date) to authenticated;

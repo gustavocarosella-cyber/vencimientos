@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=24">
+  <link rel="stylesheet" href="styles.css?v=25">
 </head>
 <body>
 
@@ -166,7 +166,26 @@
       <h2 id="cuenta-titulo">Cuenta</h2>
       <label>Nombre <input name="nombre" required autocomplete="off" placeholder="Visa Banco Nación"></label>
       <label>Categoría <select name="categoria" data-lista="categorias"></select></label>
-      <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
+      <div class="fila">
+        <label>Frecuencia
+          <select name="frecuencia">
+            <option value="mensual">Mensual</option><option value="bimestral">Bimestral (cada 2 meses)</option>
+            <option value="trimestral">Trimestral (cada 3)</option><option value="cuatrimestral">Cuatrimestral (cada 4)</option>
+            <option value="semestral">Semestral (cada 6)</option><option value="anual">Anual</option>
+          </select>
+        </label>
+        <label>Día de vencimiento <input name="dia_vencimiento" type="number" min="1" max="31" required></label>
+      </div>
+      <div id="bloque-mes-inicio" hidden>
+        <label id="mes-inicio-tit">Mes en que vence
+          <select name="mes_inicio">
+            <option value="1">Enero</option><option value="2">Febrero</option><option value="3">Marzo</option><option value="4">Abril</option>
+            <option value="5">Mayo</option><option value="6">Junio</option><option value="7">Julio</option><option value="8">Agosto</option>
+            <option value="9">Septiembre</option><option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option>
+          </select>
+        </label>
+        <p class="ayuda-dlg" id="meses-frecuencia"></p>
+      </div>
       <div class="fila">
         <label>Monto estimado $ <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
         <label>Monto estimado US$ <input name="monto_estimado_usd" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
@@ -175,7 +194,7 @@
       <label class="check"><input name="debito_automatico" type="checkbox"> Débito automático</label>
       <label>Email de facturación (alias) <input name="alias_email" type="email" autocomplete="off" placeholder="opcional"></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
-      <label class="check"><input name="activa" type="checkbox" checked> Activa (se genera cada mes)</label>
+      <label class="check"><input name="activa" type="checkbox" checked> Activa (se genera cuando le toca)</label>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
         <button class="btn primario" value="ok">Guardar</button>
@@ -288,6 +307,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=24"></script>
+  <script type="module" src="app.js?v=25"></script>
 </body>
 </html>

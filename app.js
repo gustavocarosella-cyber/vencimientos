@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '24'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '25'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -548,6 +548,23 @@ function datoHTML(titulo, ars, usd, nota = '') {
 const redondear = (n) => Math.round(n * 100) / 100;
 const sumar = (arr, campo) => redondear(arr.reduce((a, x) => a + (Number(x[campo]) || 0), 0));
 
+// ---------------------------------------------------------------- frecuencia de las cuentas
+const PASO_FREC = { mensual: 1, bimestral: 2, trimestral: 3, cuatrimestral: 4, semestral: 6, anual: 12 };
+const MES_CORTO = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const pasoDe = (c) => PASO_FREC[c.frecuencia] || 1;
+function mesesDe(frecuencia, mesInicio) {
+  const paso = PASO_FREC[frecuencia] || 1, ini = mesInicio || 1;
+  return Array.from({ length: 12 / paso }, (_, k) => ((ini - 1 + k * paso) % 12) + 1).sort((a, b) => a - b);
+}
+function textoFrecuencia(c) {
+  const f = c.frecuencia || 'mensual';
+  if (f === 'mensual') return '';
+  if (f === 'anual') return `anual · ${MES_CORTO[(c.mes_inicio || 1) - 1]}`;
+  return `${f} · ${mesesDe(f, c.mes_inicio).map((m) => MES_CORTO[m - 1]).join(', ')}`;
+}
+// Estimado por mes: las mensuales completas; las demás prorrateadas (un anual de $12.000 suma $1.000)
+const estimadoMensual = (arr, campo) => redondear(arr.reduce((a, c) => a + (Number(c[campo]) || 0) / pasoDe(c), 0));
+
 // ---------------------------------------------------------------- vista CUENTAS
 function renderCuentas() {
   queueMicrotask(actualizarCompactos);
@@ -558,8 +575,8 @@ function renderCuentas() {
   const inactivas = base.length - act.length;
   const realMes = filtrar('mes', estado.vencimientos, estado.filtros.cuentas);
   $('#resumen-cuentas').innerHTML = estado.cuentas.length
-    ? datoHTML('Total estimado por mes', sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'),
-        `${act.length} activa${act.length === 1 ? '' : 's'}${inactivas ? ` · ${inactivas} inactiva${inactivas === 1 ? '' : 's'} no suma${inactivas === 1 ? '' : 'n'}` : ''}`) +
+    ? datoHTML('Total estimado por mes', estimadoMensual(act, 'monto_estimado'), estimadoMensual(act, 'monto_estimado_usd'),
+        `${act.length} activa${act.length === 1 ? '' : 's'}${act.some((c) => pasoDe(c) > 1) ? ' · no mensuales prorrateadas' : ''}${inactivas ? ` · ${inactivas} inactiva${inactivas === 1 ? '' : 's'} no suma${inactivas === 1 ? '' : 'n'}` : ''}`) +
       datoHTML('Real de este mes', sumar(realMes, 'monto'), sumar(realMes, 'monto_usd'),
         `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`)
     : '';
@@ -576,7 +593,7 @@ function renderCuentas() {
     <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
       <div class="dia"><b>${c.dia_vencimiento}</b><small>día</small></div>
       <div class="info">
-        <div class="nombre">${esc(c.nombre)}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
+        <div class="nombre">${esc(c.nombre)}${textoFrecuencia(c) ? `<span class="chip frec">${esc(textoFrecuencia(c))}</span>` : ''}${c.debito_automatico ? '<span class="chip">débito auto</span>' : ''}${c.activa ? '' : '<span class="chip">inactiva</span>'}</div>
         <div class="sub">${esc([c.categoria, c.medio_pago].filter(Boolean).join(' · '))}</div>
       </div>
       <div class="monto">${c.monto_estimado == null && c.monto_estimado_usd == null ? '—' : montoHTML(c.monto_estimado, c.monto_estimado_usd).html}</div>
@@ -585,7 +602,7 @@ function renderCuentas() {
   if (!re && estado.agrupar.cuentas !== 'ninguno') {
     lista.innerHTML = agruparPor(vista, estado.agrupar.cuentas).map((g) => {
       const act = g.items.filter((c) => c.activa);
-      return encabezadoGrupo(g.nombre, g.items.length, sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'), 'por mes ') +
+      return encabezadoGrupo(g.nombre, g.items.length, estimadoMensual(act, 'monto_estimado'), estimadoMensual(act, 'monto_estimado_usd'), 'por mes ') +
         g.items.map((c) => itemCuenta(c, 0)).join('');
     }).join('');
   } else lista.innerHTML = vista.map(itemCuenta).join('');
@@ -600,12 +617,25 @@ $('#lista-cuentas').addEventListener('click', (e) => {
 });
 $('#btn-nueva-cuenta').addEventListener('click', () => editarCuenta(null));
 
+function mostrarMesInicio() {
+  const f = $('#form-cuenta'), frec = f.frecuencia.value;
+  $('#bloque-mes-inicio').hidden = frec === 'mensual';
+  $('#mes-inicio-tit').firstChild.textContent = frec === 'anual' ? 'Mes en que vence ' : 'Uno de los meses en que vence ';
+  $('#meses-frecuencia').textContent = frec === 'mensual' ? '' :
+    `Vence en: ${mesesDe(frec, Number(f.mes_inicio.value)).map((m) => MESES[m - 1]).join(', ')}.`;
+}
+$('#form-cuenta').frecuencia.addEventListener('change', mostrarMesInicio);
+$('#form-cuenta').mes_inicio.addEventListener('change', mostrarMesInicio);
+
 async function editarCuenta(c) {
   const dlg = $('#dlg-cuenta'); const f = $('#form-cuenta');
   f.reset();
   $('#cuenta-titulo').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
   $('#cuenta-borrar').hidden = !c;
   llenarSelect(f.categoria, 'categorias', c?.categoria ?? 'Tarjeta');
+  f.frecuencia.value = c?.frecuencia || 'mensual';
+  f.mes_inicio.value = String(c?.mes_inicio || estado.periodo.getMonth() + 1);
+  mostrarMesInicio();
   llenarSelect(f.medio_pago, 'medios', c?.medio_pago ?? '');
   if (c) {
     f.nombre.value = c.nombre;
@@ -629,6 +659,8 @@ async function editarCuenta(c) {
     monto_estimado: parseMonto(f.monto_estimado.value),
     monto_estimado_usd: parseMonto(f.monto_estimado_usd.value),
     medio_pago: f.medio_pago.value || null,
+    frecuencia: f.frecuencia.value,
+    mes_inicio: f.frecuencia.value === 'mensual' ? null : Number(f.mes_inicio.value),
     debito_automatico: f.debito_automatico.checked,
     alias_email: f.alias_email.value.trim() || null,
     notas: f.notas.value.trim() || null,
@@ -638,10 +670,19 @@ async function editarCuenta(c) {
     ? await sb.from('cuentas').update(datos).eq('id', c.id)
     : await sb.from('cuentas').insert(datos);
   if (error) return fallo(error);
-  // Una cuenta nueva (o reactivada) se suma al mes en curso
+  // Si cambió la frecuencia, se quitan los pendientes automáticos que ya no corresponden (de este mes en adelante)
+  let quitados = 0;
+  if (c && (c.frecuencia !== datos.frecuencia || (c.mes_inicio ?? null) !== datos.mes_inicio)) {
+    const r2 = await sb.rpc('ajustar_frecuencia', { p_cuenta: c.id });
+    quitados = r2.data || 0;
+  }
+  // Una cuenta nueva (o reactivada) se suma al mes en curso, si le toca
   await sb.rpc('generar_mes', { p_periodo: iso(primerDia(hoy())) });
   await sb.rpc('actualizar_debitos');
-  toast(c ? 'Cuenta actualizada' : 'Cuenta creada y agregada a este mes');
+  const tocaHoy = mesesDe(datos.frecuencia, datos.mes_inicio).includes(hoy().getMonth() + 1);
+  toast(c ? `Cuenta actualizada${quitados === 1 ? ' · se quitó 1 vencimiento que ya no corresponde' : quitados > 1 ? ` · se quitaron ${quitados} vencimientos que ya no corresponden` : ''}`
+    : tocaHoy ? 'Cuenta creada y agregada a este mes'
+    : `Cuenta creada · vence en ${mesesDe(datos.frecuencia, datos.mes_inicio).map((m) => MESES[m - 1]).join(', ')}`);
   await Promise.all([cargarCuentas(), cargarMes()]);
 }
 
@@ -829,21 +870,21 @@ function tablaCuentas() {
     subtitulo: `${vista.length} cuentas · ${act.length} activas · al ${iso(hoy()).split('-').reverse().join('/')}${filtro ? ` · ${filtro}` : ''}`,
     archivo: `Vencimientos GLC - Cuentas ${iso(hoy())}${filtro ? ' (filtrado)' : ''}`, hoja: 'Cuentas', horizontal: true,
     resumenNum: [
-      { etiqueta: 'Estimado por mes (activas)', ars: sumar(act, 'monto_estimado'), usd: sumar(act, 'monto_estimado_usd') },
+      { etiqueta: 'Estimado por mes (activas)', ars: estimadoMensual(act, 'monto_estimado'), usd: estimadoMensual(act, 'monto_estimado_usd') },
       { etiqueta: 'Real de ' + nombreMes(), ars: sumar(realMes, 'monto'), usd: sumar(realMes, 'monto_usd') },
     ],
     marcas: vista.map((c) => (c.activa ? null : 'hecho')),
-    resumen: [['Total estimado por mes (activas)', totalesTexto(sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'))]],
+    resumen: [['Total estimado por mes (activas)', totalesTexto(estimadoMensual(act, 'monto_estimado'), estimadoMensual(act, 'monto_estimado_usd'))]],
     columnas: [
       { titulo: 'Cuenta', tipo: 'texto', ancho: 28 }, { titulo: 'Categoría', tipo: 'texto', ancho: 14 },
-      { titulo: 'Día de vto.', tipo: 'numero', ancho: 10 }, { titulo: 'Monto est. $', tipo: 'pesos', ancho: 18 },
+      { titulo: 'Día de vto.', tipo: 'numero', ancho: 10 }, { titulo: 'Frecuencia', tipo: 'texto', ancho: 22 }, { titulo: 'Monto est. $', tipo: 'pesos', ancho: 18 },
       { titulo: 'Monto est. US$', tipo: 'usd', ancho: 14 }, { titulo: 'Medio de pago', tipo: 'texto', ancho: 36 },
       { titulo: 'Débito aut.', tipo: 'sino', ancho: 12 }, { titulo: 'Activa', tipo: 'sino', ancho: 10 },
       { titulo: 'Notas', tipo: 'texto', ancho: 24 },
     ],
-    filas: vista.map((c) => [c.nombre, c.categoria, c.dia_vencimiento, num(c.monto_estimado), num(c.monto_estimado_usd),
+    filas: vista.map((c) => [c.nombre, c.categoria, c.dia_vencimiento, textoFrecuencia(c) || 'mensual', num(c.monto_estimado), num(c.monto_estimado_usd),
       c.medio_pago ?? '', siNo(c.debito_automatico), siNo(c.activa), c.notas ?? '']),
-    totales: [[ 'Total activas', null, null, sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'), null, null, null, null ]],
+    totales: [[ 'Estimado por mes (activas)', null, null, null, estimadoMensual(act, 'monto_estimado'), estimadoMensual(act, 'monto_estimado_usd'), null, null, null, null ]],
   };
 }
 

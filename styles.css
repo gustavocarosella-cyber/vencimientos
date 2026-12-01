@@ -339,3 +339,5 @@ dialog legend { font-size: 13px; color: var(--gris); padding: 0 4px; }
 .fila-config .mini.borrar { color: var(--rojo); }
 .fila-config label { font-size: 12px; }
 .fila-config select { padding: 6px 8px; font-size: 14px; }
+.chip.frec { background: var(--verde-claro); color: var(--verde); }
+#meses-frecuencia { margin-top: 6px; }
