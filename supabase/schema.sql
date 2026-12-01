@@ -539,3 +539,115 @@ end $$;
 
 revoke execute on function public.ajustar_frecuencia(uuid) from public, anon;
 grant  execute on function public.ajustar_frecuencia(uuid), public.toca_en_mes(text, smallint, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 11) AVISOS: suscripciones, preferencias, configuración privada (v1.7)
+-- ---------------------------------------------------------------------
+-- Dispositivos suscriptos a notificaciones (uno por navegador/celular)
+create table if not exists public.push_suscripciones (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  endpoint     text not null unique,
+  p256dh       text not null,
+  auth         text not null,
+  dispositivo  text,
+  creado_en    timestamptz not null default now(),
+  ultimo_ok    timestamptz,
+  ultimo_error text
+);
+alter table public.push_suscripciones enable row level security;
+drop policy if exists solo_propios on public.push_suscripciones;
+create policy solo_propios on public.push_suscripciones for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.push_suscripciones to authenticated;
+revoke all on public.push_suscripciones from anon;
+
+-- Preferencias de aviso (una fila por usuario)
+create table if not exists public.avisos_preferencias (
+  user_id          uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  activos          boolean  not null default true,
+  hora             smallint not null default 8 check (hora between 0 and 23),
+  dias_antes       smallint not null default 3 check (dias_antes between 1 and 10),
+  avisar_debitos   boolean  not null default false,
+  resumen_semanal  boolean  not null default true,
+  alerta_liquidez  boolean  not null default true,
+  ultimo_envio     date,
+  ultimo_resumen   date,
+  liquidez_ok      boolean  not null default true,
+  actualizado_en   timestamptz not null default now()
+);
+alter table public.avisos_preferencias enable row level security;
+drop policy if exists solo_propios on public.avisos_preferencias;
+create policy solo_propios on public.avisos_preferencias for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update on public.avisos_preferencias to authenticated;
+revoke all on public.avisos_preferencias from anon;
+
+-- Configuración privada del servidor (claves de envío, secreto del reloj). Nadie la ve desde la app.
+create table if not exists public.config_privada (
+  clave text primary key,
+  valor text not null
+);
+alter table public.config_privada enable row level security;   -- sin políticas: inaccesible para usuarios
+revoke all on public.config_privada from anon, authenticated;
+grant select, insert, update on public.config_privada to service_role;
+insert into public.config_privada (clave, valor)
+values ('cron', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+on conflict (clave) do nothing;
+grant select, insert, update, delete on public.push_suscripciones, public.avisos_preferencias to service_role;
+
+-- Versiones para el servidor (sin sesión de usuario): solo las puede llamar la función de avisos
+create or replace function public.generar_mes_para(p_user uuid, p_periodo date)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_periodo date := date_trunc('month', p_periodo)::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, origen)
+  select c.user_id, c.id, v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         coalesce((select v.monto from public.vencimientos v
+                    where v.cuenta_id = c.id and v.periodo < v_periodo and v.monto is not null
+                    order by v.periodo desc limit 1), c.monto_estimado),
+         case when ant.id is not null then ant.monto_usd else c.monto_estimado_usd end,
+         'auto'
+    from public.cuentas c
+    left join lateral (select v.id, v.monto_usd from public.vencimientos v
+                        where v.cuenta_id = c.id and v.periodo < v_periodo
+                        order by v.periodo desc limit 1) ant on true
+   where c.activa and c.user_id = p_user
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+  on conflict (cuenta_id, periodo) do nothing;
+  get diagnostics v_creados = row_count;
+  return v_creados;
+end $$;
+
+create or replace function public.actualizar_debitos_para(p_user uuid)
+returns integer language plpgsql security definer set search_path = public as $$
+declare v_n int;
+begin
+  update public.vencimientos v set estado = 'debitado', fecha_pago = v.fecha_vencimiento
+    from public.cuentas c
+   where c.id = v.cuenta_id and c.debito_automatico and v.estado = 'pendiente'
+     and v.fecha_vencimiento < public.hoy_ar() and v.user_id = p_user;
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+
+revoke execute on function public.generar_mes_para(uuid, date), public.actualizar_debitos_para(uuid) from public, anon, authenticated;
+grant  execute on function public.generar_mes_para(uuid, date), public.actualizar_debitos_para(uuid) to service_role;
+
+-- 11b. Reloj de avisos: cada hora (minuto 5) llama a la Edge Function "avisos",
+--      que decide a quién le toca según la hora elegida en sus preferencias.
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+select cron.unschedule('avisos-vencimientos') where exists (select 1 from cron.job where jobname = 'avisos-vencimientos');
+select cron.schedule('avisos-vencimientos', '5 * * * *', $$
+  select net.http_post(
+    url := 'https://peejmsqsfyitivfobmda.supabase.co/functions/v1/avisos',
+    headers := jsonb_build_object('Content-Type','application/json','x-cron',(select valor from public.config_privada where clave='cron')),
+    body := '{"accion":"cron"}'::jsonb,
+    timeout_milliseconds := 20000)
+$$);

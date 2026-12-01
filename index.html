@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 
@@ -300,6 +300,37 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-avisos">
+    <form method="dialog" id="form-avisos">
+      <h2>Avisos en el celular y la PC</h2>
+      <p class="ayuda-dlg" id="avisos-estado">Revisando…</p>
+      <div class="botones izq">
+        <button class="btn primario" type="button" id="avisos-activar">Activar en este dispositivo</button>
+        <button class="btn" type="button" id="avisos-desactivar" hidden>Desactivar en este dispositivo</button>
+      </div>
+      <fieldset id="avisos-prefs">
+        <legend>Preferencias (para todos tus dispositivos)</legend>
+        <label class="check"><input name="activos" type="checkbox" checked> Recibir avisos</label>
+        <div class="fila2">
+          <label>Hora del aviso <select name="hora"></select></label>
+          <label>Anticipación <select name="dias_antes"></select></label>
+        </div>
+        <label class="check"><input name="avisar_debitos" type="checkbox"> Avisar también los débitos automáticos</label>
+        <p class="ayuda-dlg">Aunque esté apagado, avisa un débito automático si la cuenta vinculada (o la liquidez) no alcanza.</p>
+        <label class="check"><input name="resumen_semanal" type="checkbox" checked> Resumen de la semana los lunes</label>
+        <label class="check"><input name="alerta_liquidez" type="checkbox" checked> Avisar si la liquidez no alcanza para el mes</label>
+      </fieldset>
+      <div class="botones izq">
+        <button class="btn" type="button" id="avisos-prueba">Enviar aviso de prueba</button>
+        <button class="btn" type="button" id="avisos-revisar">Revisar ahora</button>
+      </div>
+      <p class="ayuda-dlg" id="avisos-resultado"></p>
+      <div class="botones">
+        <button class="btn primario" value="cerrar">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -324,6 +355,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=26"></script>
+  <script type="module" src="app.js?v=27"></script>
 </body>
 </html>

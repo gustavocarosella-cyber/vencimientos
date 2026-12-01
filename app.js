@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '26'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '27'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -258,6 +258,7 @@ async function entrar() {
   if (r2.error) fallo(r2.error, 'actualizar débitos');
   await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas()]);
   await cargarMes();
+  refrescarSuscripcion();
 }
 
 // ---------------------------------------------------------------- carga de datos
@@ -1019,6 +1020,7 @@ function abrirMenu() {
     <hr><div class="titulo-sec">Configuración</div>
     <button class="opcion" role="menuitem" data-menu-lista="categorias"><span class="marca">▤</span>Categorías…</button>
     <button class="opcion" role="menuitem" data-menu-lista="medios"><span class="marca">▤</span>Medios de pago…</button>
+    <button class="opcion" role="menuitem" data-menu-avisos><span class="marca">🔔</span>Avisos…</button>
     <div class="sub-sec">Tema</div>
     ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
       const sel = leerPref('tema', 'auto') === k;
@@ -1063,6 +1065,7 @@ menu.addEventListener('click', (e) => {
     sel.dispatchEvent(new Event('change'));
     return abrirMenu();
   }
+  if (e.target.closest('[data-menu-avisos]')) { cerrarMenu(); return abrirAvisos(); }
   if (e.target.closest('[data-menu-filtrar]')) { cerrarMenu(); return abrirFiltro(lista); }
   const ml = e.target.closest('[data-menu-lista]');
   if (ml) { cerrarMenu(); return configurarLista(ml.dataset.menuLista); }
@@ -1484,6 +1487,152 @@ window.addEventListener('scroll', () => {
   });
 }, { passive: true });
 actualizarFab();
+
+// ---------------------------------------------------------------- avisos (notificaciones push)
+const dlgAvisos = $('#dlg-avisos'), formAvisos = $('#form-avisos');
+const pushSoportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64aBytes = (b64) => {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, (c) => c.charCodeAt(0));
+};
+const bytesAb64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+function nombreDispositivo() {
+  const ua = navigator.userAgent;
+  const so = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iPhone/iPad' : /Windows/i.test(ua) ? 'Windows' : /Mac/i.test(ua) ? 'Mac' : 'Otro';
+  const nav = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox/.test(ua) ? 'Firefox' : /Chrome/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : '';
+  return `${so}${nav ? ' · ' + nav : ''}`;
+}
+async function llamarAvisos(accion) {
+  const { data, error } = await sb.functions.invoke('avisos', { body: { accion } });
+  if (error) {
+    let msg = error.message;
+    try { msg = (await error.context.json()).error || msg; } catch { /* sin detalle */ }
+    throw new Error(msg);
+  }
+  return data;
+}
+async function suscripcionActual() {
+  if (!pushSoportado()) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+async function guardarSuscripcion(sub) {
+  const j = sub.toJSON();
+  const { error } = await sb.from('push_suscripciones').upsert(
+    { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, dispositivo: nombreDispositivo() }, { onConflict: 'endpoint' });
+  if (error) throw error;
+}
+async function activarAvisos() {
+  if (!pushSoportado()) throw new Error('este navegador no permite avisos');
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') throw new Error(permiso === 'denied'
+    ? 'las notificaciones están bloqueadas para esta página (habilitalas desde el candado de la barra de direcciones o en los ajustes de la app)'
+    : 'no se dio permiso');
+  const { clave } = await llamarAvisos('clave');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && sub.options?.applicationServerKey && bytesAb64(sub.options.applicationServerKey) !== clave) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64aBytes(clave) });
+  await guardarSuscripcion(sub);
+}
+async function desactivarAvisos() {
+  const sub = await suscripcionActual();
+  if (!sub) return;
+  await sb.from('push_suscripciones').delete().eq('endpoint', sub.endpoint);
+  await sub.unsubscribe();
+}
+// Al entrar: si este dispositivo ya tenía avisos, se asegura de que siga registrado
+async function refrescarSuscripcion() {
+  try {
+    if (!pushSoportado() || Notification.permission !== 'granted') return;
+    const sub = await suscripcionActual();
+    if (sub) await guardarSuscripcion(sub);
+  } catch (e) { console.warn('Avisos:', e); }
+}
+
+async function pintarEstadoAvisos() {
+  const est = $('#avisos-estado');
+  est.classList.remove('ok');
+  const [sub, { count }] = await Promise.all([
+    suscripcionActual().catch(() => null),
+    sb.from('push_suscripciones').select('id', { count: 'exact', head: true }),
+  ]);
+  const otros = (count ?? 0) - (sub ? 1 : 0);
+  const extra = otros > 0 ? ` También ${otros === 1 ? 'hay 1 dispositivo más' : `hay ${otros} dispositivos más`} con avisos.` : '';
+  if (!pushSoportado()) {
+    est.textContent = /iPhone|iPad/i.test(navigator.userAgent)
+      ? 'En iPhone los avisos funcionan solo con la app instalada en la pantalla de inicio (Compartir → Agregar a inicio).' + extra
+      : 'Este navegador no permite avisos.' + extra;
+  } else if (Notification.permission === 'denied') {
+    est.textContent = 'Las notificaciones están bloqueadas para esta app en este dispositivo. Habilitalas desde los ajustes del navegador o de la app.' + extra;
+  } else if (sub) {
+    est.textContent = '✓ Este dispositivo recibe avisos.' + extra;
+    est.classList.add('ok');
+  } else {
+    est.textContent = 'Este dispositivo todavía no recibe avisos.' + extra;
+  }
+  $('#avisos-activar').hidden = !!sub || !pushSoportado();
+  $('#avisos-desactivar').hidden = !sub;
+}
+
+async function abrirAvisos() {
+  const f = formAvisos.elements;
+  if (!f.hora.options.length) {
+    f.hora.innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+    f.dias_antes.innerHTML = Array.from({ length: 10 }, (_, i) => `<option value="${i + 1}">${i + 1} día${i ? 's' : ''} antes</option>`).join('');
+  }
+  $('#avisos-resultado').textContent = '';
+  const { data } = await sb.from('avisos_preferencias').select('*').maybeSingle();
+  const p = { activos: true, hora: 8, dias_antes: 3, avisar_debitos: false, resumen_semanal: true, alerta_liquidez: true, ...(data ?? {}) };
+  for (const k of ['activos', 'avisar_debitos', 'resumen_semanal', 'alerta_liquidez']) f[k].checked = !!p[k];
+  f.hora.value = String(p.hora); f.dias_antes.value = String(p.dias_antes);
+  $('#avisos-estado').textContent = 'Revisando…';
+  dlgAvisos.showModal();
+  pintarEstadoAvisos();
+}
+
+formAvisos.addEventListener('change', async (e) => {
+  if (!e.target.closest('#avisos-prefs')) return;
+  const f = formAvisos.elements;
+  const { data: { user } } = await sb.auth.getUser();
+  const { error } = await sb.from('avisos_preferencias').upsert({
+    user_id: user.id, activos: f.activos.checked, hora: Number(f.hora.value), dias_antes: Number(f.dias_antes.value),
+    avisar_debitos: f.avisar_debitos.checked, resumen_semanal: f.resumen_semanal.checked, alerta_liquidez: f.alerta_liquidez.checked,
+    actualizado_en: new Date().toISOString(),
+  }, { onConflict: 'user_id' });
+  if (error) fallo(error, 'guardar las preferencias'); else toast('Preferencias de avisos guardadas');
+});
+
+async function conEspera(boton, accion) {
+  const res = $('#avisos-resultado');
+  boton.disabled = true;
+  res.textContent = 'Un momento…';
+  try { await accion(res); } catch (e) { res.textContent = `No se pudo: ${e.message || e}`; }
+  finally { boton.disabled = false; }
+}
+$('#avisos-activar').addEventListener('click', (e) => conEspera(e.currentTarget, async (res) => {
+  await activarAvisos();
+  res.textContent = 'Listo. Probá con “Enviar aviso de prueba”.';
+  await pintarEstadoAvisos();
+}));
+$('#avisos-desactivar').addEventListener('click', (e) => conEspera(e.currentTarget, async (res) => {
+  await desactivarAvisos();
+  res.textContent = 'Este dispositivo ya no recibe avisos.';
+  await pintarEstadoAvisos();
+}));
+$('#avisos-prueba').addEventListener('click', (e) => conEspera(e.currentTarget, async (res) => {
+  const r = await llamarAvisos('prueba');
+  res.textContent = r.dispositivos
+    ? `Enviado a ${r.dispositivos} dispositivo${r.dispositivos === 1 ? '' : 's'}. Debería llegar en unos segundos.`
+    : 'No hay ningún dispositivo con avisos activados. Tocá “Activar en este dispositivo”.';
+  await pintarEstadoAvisos();
+}));
+$('#avisos-revisar').addEventListener('click', (e) => conEspera(e.currentTarget, async (res) => {
+  const r = await llamarAvisos('revisar');
+  res.textContent = r.avisos
+    ? `Se enviaron ${r.avisos} aviso${r.avisos === 1 ? '' : 's'}${r.dispositivos ? '' : ' (pero ningún dispositivo los recibe todavía)'}: ${r.titulos.join(' · ')}`
+    : 'Hoy no hay nada para avisar.';
+}));
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

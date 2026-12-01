@@ -362,3 +362,10 @@ dialog legend { font-size: 13px; color: var(--gris); padding: 0 4px; }
 .resultado .r-monto small { display: block; font-size: 12px; opacity: .8; }
 mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 .resultado .r-nom, .resultado .r-sub { display: block; }
+
+/* Avisos */
+.botones.izq { flex-direction: row; margin-top: 0; }
+#avisos-prefs { display: grid; gap: 8px; }
+#avisos-prefs .fila2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
+#avisos-prefs .ayuda-dlg { margin: -4px 0 0 28px; }
+#avisos-estado.ok { color: var(--verde, #1a7f37); }
