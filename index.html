@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=23">
+  <link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 
@@ -75,7 +75,7 @@
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-mes"></select></label>
           <span class="flex"></span>
-          <label class="orden"><input type="checkbox" id="agrupar-mes"> Pendientes arriba</label>
+          <label class="orden">Agrupar <select id="agrupar-mes"></select></label>
           <button class="btn" data-filtrar="mes">⚲ Filtrar</button>
           <button class="btn" id="reordenar-mes" hidden>↕ Reordenar</button>
           <button class="btn primario solo-pc" id="btn-pago-suelto">+ Pago único</button>
@@ -96,6 +96,7 @@
         <div class="filtros-activos" id="filtros-cuentas" hidden></div>
         <div class="acciones">
           <label class="orden">Ordenar <select id="orden-cuentas"></select></label>
+          <label class="orden">Agrupar <select id="agrupar-cuentas"></select></label>
           <span class="flex"></span>
           <button class="btn" data-filtrar="cuentas">⚲ Filtrar</button>
           <button class="btn" id="reordenar-cuentas" hidden>↕ Reordenar</button>
@@ -287,6 +288,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=23"></script>
+  <script type="module" src="app.js?v=24"></script>
 </body>
 </html>

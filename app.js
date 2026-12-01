@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '23'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '24'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -96,7 +96,34 @@ estado.orden = {
   saldos: prefOrden('saldos', 'moneda'),
 };
 estado.reordenando = null; // 'mes' | 'cuentas' | 'saldos' | null
-estado.agruparMes = leerPref('mes.agrupar', '1') === '1';
+// Agrupar: en Mes por estado (pendientes/pagados), categoría, medio o nada; en Cuentas por categoría, medio o nada
+const OPCIONES_AGRUPAR = {
+  mes: [['estado', 'Pendientes / pagados'], ['categoria', 'Categoría'], ['medio', 'Medio de pago'], ['ninguno', 'Sin agrupar']],
+  cuentas: [['ninguno', 'Sin agrupar'], ['categoria', 'Categoría'], ['medio', 'Medio de pago']],
+};
+const prefAgrupar = (lista, def) => {
+  const v = leerPref(`agrupar.${lista}`, lista === 'mes' && leerPref('mes.agrupar', '1') === '0' ? 'ninguno' : def);
+  return OPCIONES_AGRUPAR[lista].some(([k]) => k === v) ? v : def;
+};
+estado.agrupar = { mes: prefAgrupar('mes', 'estado'), cuentas: prefAgrupar('cuentas', 'ninguno') };
+
+// Separa una lista ya ordenada en grupos por categoría o medio (alfabéticos; "Sin …" al final)
+function agruparPor(arr, modo) {
+  const sinNombre = modo === 'categoria' ? 'Sin categoría' : 'Sin medio de pago';
+  const mapa = new Map();
+  arr.forEach((x) => {
+    const d = datosFiltro(x), k = (modo === 'categoria' ? d.cat : d.medio) || '';
+    if (!mapa.has(k)) mapa.set(k, []);
+    mapa.get(k).push(x);
+  });
+  return [...mapa.entries()]
+    .sort(([a], [b]) => (a === '') - (b === '') || cmpTexto(a, b))
+    .map(([k, items]) => ({ nombre: k || sinNombre, items }));
+}
+function encabezadoGrupo(nombre, cant, ars, usd, etiqueta = '') {
+  const usdTxt = tieneUSD(usd) ? ` <small>+ ${fmtUSD(usd)}</small>` : '';
+  return `<div class="grupo"><span class="g-nom" title="${esc(nombre)}">${esc(nombre)} (${cant})</span><span class="subtotal">${etiqueta}${pesos.format(ars)}${usdTxt}</span></div>`;
+}
 
 const cmpTexto = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'es', { sensitivity: 'base', numeric: true });
 const cmpNum = (a, b) => (a ?? Infinity) - (b ?? Infinity);
@@ -329,7 +356,15 @@ function renderMes() {
   if (re) {
     html += `<div class="grupo">Mové con ▲▼ y tocá ✓ Listo</div>`;
     html += ord.map((v, i) => itemVenc(v, v.cuenta_id ? flechasHTML('mes', v, i, ord.length) : '<div class="flechas vacia"></div>')).join('');
-  } else if (!estado.agruparMes) {
+  } else if (estado.agrupar.mes === 'categoria' || estado.agrupar.mes === 'medio') {
+    for (const g of agruparPor(ord, estado.agrupar.mes)) {
+      const pend = g.items.filter((v) => v.estado === 'pendiente' || v.estado === 'a_revisar');
+      const etiqueta = pend.length ? 'falta ' : 'pagado ';
+      const base = pend.length ? pend : g.items;
+      html += encabezadoGrupo(g.nombre, g.items.length, sumar(base, 'monto'), sumar(base, 'monto_usd'), etiqueta);
+      html += g.items.map((v) => itemVenc(v)).join('');
+    }
+  } else if (estado.agrupar.mes === 'ninguno') {
     if (ord.length) html += `<div class="grupo">Todos (${ord.length})${sinMonto ? ` · ${sinMonto} sin monto` : ''}</div>` + ord.map((v) => itemVenc(v)).join('');
   } else {
     if (pendientes.length) {
@@ -537,7 +572,7 @@ function renderCuentas() {
   lista.classList.toggle('reordenando', re);
   const vista = ordenar('cuentas', base);
   const activas = vista.filter((c) => c.activa).length;
-  lista.innerHTML = vista.map((c, i) => `
+  const itemCuenta = (c, i) => `
     <div class="item ${c.activa ? '' : 'inactiva'}" data-cuenta="${c.id}">
       <div class="dia"><b>${c.dia_vencimiento}</b><small>día</small></div>
       <div class="info">
@@ -546,7 +581,14 @@ function renderCuentas() {
       </div>
       <div class="monto">${c.monto_estimado == null && c.monto_estimado_usd == null ? '—' : montoHTML(c.monto_estimado, c.monto_estimado_usd).html}</div>
       ${re ? (c.activa ? flechasHTML('cuentas', c, i, activas) : flechasHTML('cuentas', c, i - activas, vista.length - activas)) : ''}
-    </div>`).join('');
+    </div>`;
+  if (!re && estado.agrupar.cuentas !== 'ninguno') {
+    lista.innerHTML = agruparPor(vista, estado.agrupar.cuentas).map((g) => {
+      const act = g.items.filter((c) => c.activa);
+      return encabezadoGrupo(g.nombre, g.items.length, sumar(act, 'monto_estimado'), sumar(act, 'monto_estimado_usd'), 'por mes ') +
+        g.items.map((c) => itemCuenta(c, 0)).join('');
+    }).join('');
+  } else lista.innerHTML = vista.map(itemCuenta).join('');
 }
 
 $('#lista-cuentas').addEventListener('click', (e) => {
@@ -710,12 +752,16 @@ document.addEventListener('visibilitychange', () => {
 });
 
 prepararSelectorOrden('mes', () => renderMes());
-$('#agrupar-mes').checked = estado.agruparMes;
-$('#agrupar-mes').addEventListener('change', (e) => {
-  estado.agruparMes = e.target.checked;
-  guardarPref('mes.agrupar', e.target.checked ? '1' : '0');
-  renderMes();
-});
+for (const lista of ['mes', 'cuentas']) {
+  const sel = $(`#agrupar-${lista}`);
+  sel.innerHTML = OPCIONES_AGRUPAR[lista].map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
+  sel.value = estado.agrupar[lista];
+  sel.addEventListener('change', () => {
+    estado.agrupar[lista] = sel.value;
+    guardarPref(`agrupar.${lista}`, sel.value);
+    renderDe(lista)();
+  });
+}
 prepararSelectorOrden('cuentas', () => { renderCuentas(); renderMes(); });
 prepararSelectorOrden('saldos', () => renderSaldos());
 
@@ -731,7 +777,9 @@ function tablaMes() {
   const t = calcularMes();
   const ord = ordenar('mes', t.vs);
   const esHecho = (v) => v.estado === 'pagado' || v.estado === 'debitado';
-  const vs = estado.agruparMes ? [...ord.filter((v) => !esHecho(v)), ...ord.filter(esHecho)] : ord;
+  const modo = estado.agrupar.mes;
+  const vs = modo === 'estado' ? [...ord.filter((v) => !esHecho(v)), ...ord.filter(esHecho)]
+    : modo === 'categoria' || modo === 'medio' ? agruparPor(ord, modo).flatMap((g) => g.items) : ord;
   const hechos = t.hechos, fA = t.faltaA, fU = t.faltaU;
   const tituloLiq = t.vinculados.length ? 'Saldo vinculado' : 'Liquidez';
   const tituloQueda = t.depositar ? 'A depositar' : 'Queda';
@@ -910,7 +958,12 @@ function abrirMenu() {
   const lista = listaActual(), actual = estado.orden[lista];
   let html = '<div class="titulo-sec">Ordenar</div>' + OPCIONES_ORDEN[lista].map(([v, t]) =>
     `<button class="opcion ${actual === v ? 'elegida' : ''}" role="menuitemradio" aria-checked="${actual === v}" data-menu-orden="${v}"><span class="marca">${actual === v ? '✓' : ''}</span>${t}</button>`).join('');
-  if (lista === 'mes') html += `<button class="opcion" role="menuitemcheckbox" aria-checked="${estado.agruparMes}" data-menu-agrupar><span class="marca">${estado.agruparMes ? '☑' : '☐'}</span>Pendientes arriba</button>`;
+  if (lista === 'mes' || lista === 'cuentas') {
+    html += '<hr><div class="titulo-sec">Agrupar por</div>' + OPCIONES_AGRUPAR[lista].map(([v, t]) => {
+      const sel = estado.agrupar[lista] === v;
+      return `<button class="opcion ${sel ? 'elegida' : ''}" role="menuitemradio" aria-checked="${sel}" data-menu-agrupar="${v}"><span class="marca">${sel ? '✓' : ''}</span>${t}</button>`;
+    }).join('');
+  }
   if (actual === 'personal') html += '<button class="opcion" role="menuitem" data-menu-reordenar><span class="marca">↕</span>Reordenar…</button>';
   if (lista === 'mes' || lista === 'cuentas') {
     const n = cantidadFiltros(lista);
@@ -959,10 +1012,11 @@ menu.addEventListener('click', (e) => {
     sel.dispatchEvent(new Event('change'));
     return abrirMenu(); // queda abierto, con la marca actualizada
   }
-  if (e.target.closest('[data-menu-agrupar]')) {
-    const cb = $('#agrupar-mes');
-    cb.checked = !cb.checked;
-    cb.dispatchEvent(new Event('change'));
+  const ag = e.target.closest('[data-menu-agrupar]');
+  if (ag) {
+    const sel = $(`#agrupar-${lista}`);
+    sel.value = ag.dataset.menuAgrupar;
+    sel.dispatchEvent(new Event('change'));
     return abrirMenu();
   }
   if (e.target.closest('[data-menu-filtrar]')) { cerrarMenu(); return abrirFiltro(lista); }

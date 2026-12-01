@@ -64,7 +64,10 @@ main { max-width: 760px; margin: 0 auto; padding: 12px 12px 96px; }
 
 /* ---------- Listas ---------- */
 .lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.grupo { font-size: 13px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; margin: 14px 4px 2px; }
+.grupo { display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; margin: 14px 4px 2px; }
+.grupo .g-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo .subtotal { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 600; color: var(--texto); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.grupo .subtotal small { font-weight: 600; opacity: .75; }
 .item { display: flex; align-items: center; gap: 12px; background: var(--tarjeta);
   border: 1px solid var(--borde); border-radius: var(--radio); padding: 10px 12px; cursor: pointer; }
 .item:hover { border-color: var(--azul); }
