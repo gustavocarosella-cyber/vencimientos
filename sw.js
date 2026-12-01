@@ -1,7 +1,7 @@
 // Service worker: la app abre aunque no haya señal (muestra la última versión guardada).
 // Siempre pide la versión más nueva al servidor (sin usar la memoria del navegador),
 // así nunca queda una mezcla de archivos viejos y nuevos.
-const CACHE = 'vencimientos-v27';
+const CACHE = 'vencimientos-v28';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.json', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -31,7 +31,7 @@ self.addEventListener('push', (e) => {
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Vtos GLC', body: e.data?.text() ?? '' }; }
   e.waitUntil(self.registration.showNotification(d.title || 'Vtos GLC', {
     body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag,
-    icon: './icons/icon-192.png', badge: './icons/icon-192.png', data: { url: d.url || './' },
+    icon: './icons/icon-192.png', badge: './icons/badge-96.png', data: { url: d.url || './' },
   }));
 });
 self.addEventListener('notificationclick', (e) => {
