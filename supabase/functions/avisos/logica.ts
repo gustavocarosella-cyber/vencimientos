@@ -5,6 +5,7 @@ export type Venc = {
   fecha_vencimiento: string; // YYYY-MM-DD
   monto: number | null;
   monto_usd: number | null;
+  monto_exacto?: boolean;
   estado: string;
   nombre: string | null;      // pagos únicos
   medio_pago: string | null;  // pagos únicos
@@ -46,7 +47,8 @@ function montoTexto(v: Venc): string {
   const partes: string[] = [];
   if (v.monto != null) partes.push($(Number(v.monto)));
   if (v.monto_usd != null && Number(v.monto_usd) !== 0) partes.push(us(Number(v.monto_usd)));
-  return partes.length ? partes.join(' + ') : 'sin monto cargado';
+  if (!partes.length) return 'sin monto cargado';
+  return (v.cuenta_id && !v.monto_exacto ? '≈ ' : '') + partes.join(' + ');
 }
 function totalTexto(vs: Venc[]): string {
   const a = redondear(vs.reduce((s, v) => s + (Number(v.monto) || 0), 0));

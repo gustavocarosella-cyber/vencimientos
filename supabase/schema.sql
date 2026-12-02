@@ -651,3 +651,55 @@ select cron.schedule('avisos-vencimientos', '5 * * * *', $$
     body := '{"accion":"cron"}'::jsonb,
     timeout_milliseconds := 20000)
 $$);
+
+-- 12. Monto exacto vs. estimado: los meses nuevos arrancan con el monto estimado de la cuenta
+--     y quedan marcados "estimado" (monto_exacto = false) hasta que se carga el exacto.
+alter table public.vencimientos add column if not exists monto_exacto boolean not null default false;
+
+-- Marcar como exacto lo existente que claramente lo es
+update public.vencimientos v set monto_exacto = true
+  where not v.monto_exacto and (
+        v.cuenta_id is null
+     or v.estado = 'pagado'
+     or exists (select 1 from public.cuentas c where c.id = v.cuenta_id
+                 and (v.monto is distinct from c.monto_estimado or v.monto_usd is distinct from c.monto_estimado_usd)));
+
+create or replace function public.generar_mes(p_periodo date default null)
+returns integer language plpgsql security invoker set search_path = public as $$
+declare
+  v_periodo date := date_trunc('month', coalesce(p_periodo, public.hoy_ar()))::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, monto_exacto, origen)
+  select c.user_id, c.id, v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         c.monto_estimado, c.monto_estimado_usd, false, 'auto'
+    from public.cuentas c
+   where c.activa and c.user_id = auth.uid()
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+  on conflict (cuenta_id, periodo) do nothing;
+  get diagnostics v_creados = row_count;
+  return v_creados;
+end $$;
+
+create or replace function public.generar_mes_para(p_user uuid, p_periodo date)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_periodo date := date_trunc('month', p_periodo)::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, monto_exacto, origen)
+  select c.user_id, c.id, v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         c.monto_estimado, c.monto_estimado_usd, false, 'auto'
+    from public.cuentas c
+   where c.activa and c.user_id = p_user
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+  on conflict (cuenta_id, periodo) do nothing;
+  get diagnostics v_creados = row_count;
+  return v_creados;
+end $$;

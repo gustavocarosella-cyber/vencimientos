@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=28">
+  <link rel="stylesheet" href="styles.css?v=29">
 </head>
 <body>
 
@@ -148,6 +148,11 @@
         <label>Monto en pesos <input name="monto" inputmode="decimal" autocomplete="off" placeholder="0,00"></label>
         <label>Monto en dólares <input name="monto_usd" inputmode="decimal" autocomplete="off" placeholder="US$ (opcional)"></label>
       </div>
+      <div class="tipo-monto" role="radiogroup" aria-label="Tipo de monto">
+        <span>Este monto es</span>
+        <label><input type="radio" name="monto_tipo" value="estimado"><span>≈ Estimado</span></label>
+        <label><input type="radio" name="monto_tipo" value="exacto"><span>✓ Exacto</span></label>
+      </div>
       <label>Vence <input name="fecha_vencimiento" type="date" required></label>
       <label>Estado
         <select name="estado">
@@ -270,6 +275,9 @@
       <h2 id="filtro-titulo">Filtrar</h2>
       <fieldset><legend>Medio de pago</legend><div class="opciones-filtro" id="filtro-medios"></div></fieldset>
       <fieldset><legend>Categoría</legend><div class="opciones-filtro" id="filtro-categorias"></div></fieldset>
+      <fieldset id="filtro-exacto"><legend>Monto</legend>
+        <label class="check"><input name="sin_exacto" type="checkbox"> Solo los que no tienen el monto exacto cargado</label>
+      </fieldset>
       <fieldset><legend>Día de vencimiento</legend>
         <div class="fila">
           <label>Desde el día <input name="desde" type="number" min="1" max="31" inputmode="numeric" placeholder="1"></label>
@@ -355,6 +363,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=28"></script>
+  <script type="module" src="app.js?v=29"></script>
 </body>
 </html>

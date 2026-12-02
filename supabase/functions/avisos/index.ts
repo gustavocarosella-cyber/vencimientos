@@ -81,7 +81,7 @@ async function revisar(userId: string, hoy: string, registrar: boolean) {
   await db.rpc('actualizar_debitos_para', { p_user: userId });
 
   const [v, s, m] = await Promise.all([
-    db.from('vencimientos').select('id,fecha_vencimiento,monto,monto_usd,estado,nombre,medio_pago,cuenta_id,cuentas(nombre,debito_automatico,medio_pago)')
+    db.from('vencimientos').select('id,fecha_vencimiento,monto,monto_usd,monto_exacto,estado,nombre,medio_pago,cuenta_id,cuentas(nombre,debito_automatico,medio_pago)')
       .eq('user_id', userId).in('estado', ['pendiente', 'a_revisar'])
       .gte('fecha_vencimiento', sumarDias(hoy, -90)).lte('fecha_vencimiento', sumarDias(hoy, Math.max(p.dias_antes, 6)))
       .order('fecha_vencimiento'),

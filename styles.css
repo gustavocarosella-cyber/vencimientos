@@ -369,3 +369,17 @@ mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inh
 #avisos-prefs .fila2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 10px; }
 #avisos-prefs .ayuda-dlg { margin: -4px 0 0 28px; }
 #avisos-estado.ok { color: var(--verde, #1a7f37); }
+
+/* Monto estimado (falta cargar el exacto) */
+.item.estimado .monto { color: var(--ambar); font-style: italic; }
+.item.estimado .monto small { font-style: italic; }
+.etq-estimado { display: block; width: fit-content; margin: 3px 0 0 auto; padding: 1px 7px; border-radius: 999px;
+  font-size: 11.5px; font-style: normal; font-weight: 600; letter-spacing: .02em;
+  color: var(--ambar); background: var(--ambar-claro); border: 1px dashed currentColor; }
+.tipo-monto { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--gris); }
+.tipo-monto label { display: inline-flex; }
+.tipo-monto input { position: absolute; opacity: 0; pointer-events: none; }
+.tipo-monto label span { padding: 6px 12px; border: 1px solid var(--borde); border-radius: 999px; font-size: 14px; color: var(--texto); cursor: pointer; }
+.tipo-monto input[value=estimado]:checked + span { background: var(--ambar-claro); color: var(--ambar); border: 1px dashed var(--ambar); font-weight: 600; }
+.tipo-monto input[value=exacto]:checked + span { background: var(--verde-claro); color: var(--verde); border-color: var(--verde); font-weight: 600; }
+.tipo-monto input:focus-visible + span { outline: 2px solid var(--azul, #1f3a5f); outline-offset: 2px; }

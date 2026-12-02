@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '28'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '29'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -295,6 +295,9 @@ function claseVenc(v) {
   return '';
 }
 
+// Falta cargar el monto exacto: vencimientos de cuentas (pagados o no) cuyo monto sigue siendo estimado
+const faltaExacto = (v) => !!v.cuenta_id && !v.monto_exacto;
+
 function itemVenc(v, flechas = '') {
   const f = deISO(v.fecha_vencimiento);
   const c = v.cuentas || { nombre: v.nombre, categoria: v.categoria, medio_pago: v.medio_pago };
@@ -308,14 +311,15 @@ function itemVenc(v, flechas = '') {
   if (!v.cuenta_id) chips.push('<span class="chip suelto">único</span>');
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
   const m = montoHTML(v.monto, v.monto_usd);
+  const est = faltaExacto(v);
   return `
-    <div class="item ${clase}" data-venc="${v.id}">
+    <div class="item ${clase} ${est ? 'estimado' : ''}" data-venc="${v.id}">
       <div class="dia"><b>${f.getDate()}</b><small>${DIAS[f.getDay()]}</small></div>
       <div class="info">
         <div class="nombre">${resaltar(c.nombre)}${chips.join('')}</div>
         <div class="sub">${esc(sub)}</div>
       </div>
-      <div class="monto ${m.clase}">${m.html}</div>
+      <div class="monto ${m.clase}" ${est ? 'title="Monto estimado: falta cargar el exacto"' : ''}>${m.html}${est ? '<span class="etq-estimado">≈ estimado</span>' : ''}</div>
       ${flechas || `<button class="pagar ${hecho ? 'hecho' : ''}" data-pagar="${v.id}" aria-label="${hecho ? 'Deshacer pago' : 'Marcar pagado'}">${hecho ? '✓' : 'Pagar'}</button>`}
     </div>`;
 }
@@ -401,7 +405,7 @@ async function alternarPago(id) {
   Object.assign(v, cambios); renderMes();                 // respuesta inmediata
   const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
   if (error) { fallo(error); return cargarMes(); }
-  if (!hecho) toast(`${v.cuentas?.nombre ?? v.nombre ?? 'Vencimiento'}: pagado`);
+  if (!hecho) toast(`${v.cuentas?.nombre ?? v.nombre ?? 'Vencimiento'}: pagado${faltaExacto(v) ? ' · el monto sigue como estimado' : ''}`);
 }
 
 async function editarVenc(id) {
@@ -415,6 +419,7 @@ async function editarVenc(id) {
   f.estado.value = v.estado;
   f.fecha_pago.value = v.fecha_pago ?? '';
   f.notas.value = v.notas ?? '';
+  f.querySelector(`[name=monto_tipo][value=${v.monto_exacto ? 'exacto' : 'estimado'}]`).checked = true;
   setTimeout(() => { f.monto.focus(); f.monto.select(); }, 50);
 
   const r = await abrirDialogo(dlg);
@@ -432,6 +437,7 @@ async function editarVenc(id) {
     estado: f.estado.value,
     fecha_pago: f.fecha_pago.value || null,
     notas: f.notas.value.trim() || null,
+    monto_exacto: f.monto_tipo.value === 'exacto',
   };
   if ((cambios.estado === 'pagado' || cambios.estado === 'debitado') && !cambios.fecha_pago) cambios.fecha_pago = iso(hoy());
   if (cambios.estado === 'pendiente' || cambios.estado === 'a_revisar') cambios.fecha_pago = null;
@@ -439,6 +445,11 @@ async function editarVenc(id) {
   if (error) return fallo(error);
   await cargarMes();
 }
+
+// Al escribir un monto, pasa a "Exacto" (si es un estimado nuevo, se vuelve a elegir "Estimado")
+$('#form-venc').addEventListener('input', (e) => {
+  if (e.target.name === 'monto' || e.target.name === 'monto_usd') $('#form-venc').querySelector('[name=monto_tipo][value=exacto]').checked = true;
+});
 
 // ---------------------------------------------------------------- pagos sueltos
 async function editarSuelto(v) {
@@ -672,6 +683,19 @@ async function editarCuenta(c) {
     ? await sb.from('cuentas').update(datos).eq('id', c.id)
     : await sb.from('cuentas').insert(datos);
   if (error) return fallo(error);
+  // Si cambió el monto estimado: ofrecer aplicarlo a los meses ya generados que siguen estimados (de este mes en adelante)
+  if (c && (c.monto_estimado !== datos.monto_estimado || (c.monto_estimado_usd ?? null) !== datos.monto_estimado_usd)) {
+    const { data: afect } = await sb.from('vencimientos').select('id, periodo')
+      .eq('cuenta_id', c.id).eq('monto_exacto', false).gte('periodo', iso(primerDia(hoy()))).order('periodo');
+    if (afect?.length) {
+      const meses = afect.map((x) => `${MESES[Number(x.periodo.slice(5, 7)) - 1]} ${x.periodo.slice(0, 4)}`).join(', ');
+      if (confirm(`¿Aplicar el nuevo estimado también a ${afect.length === 1 ? 'este mes ya generado, que sigue estimado' : 'estos meses ya generados, que siguen estimados'}?\n\n${meses}\n\n(Los que ya tienen el monto exacto no se tocan.)`)) {
+        const r3 = await sb.from('vencimientos').update({ monto: datos.monto_estimado, monto_usd: datos.monto_estimado_usd })
+          .in('id', afect.map((x) => x.id));
+        if (r3.error) fallo(r3.error, 'aplicar el estimado');
+      }
+    }
+  }
   // Si cambió la frecuencia, se quitan los pendientes automáticos que ya no corresponden (de este mes en adelante)
   let quitados = 0;
   if (c && (c.frecuencia !== datos.frecuencia || (c.mes_inicio ?? null) !== datos.mes_inicio)) {
@@ -1013,6 +1037,10 @@ function abrirMenu() {
   if (lista === 'mes' || lista === 'cuentas') {
     const n = cantidadFiltros(lista);
     html += `<hr><button class="opcion ${n ? 'elegida' : ''}" role="menuitem" data-menu-filtrar><span class="marca">⚲</span>Filtrar…${n ? ` (${n} activo${n === 1 ? '' : 's'})` : ''}</button>`;
+    if (lista === 'mes') {
+      const on = estado.filtros.mes.sinExacto, cant = estado.vencimientos.filter(faltaExacto).length;
+      html += `<button class="opcion ${on ? 'elegida' : ''}" role="menuitemcheckbox" aria-checked="${on}" data-menu-sinexacto><span class="marca">${on ? '✓' : '≈'}</span>Falta monto exacto (${cant})</button>`;
+    }
   }
   html += `<hr><div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
@@ -1065,6 +1093,7 @@ menu.addEventListener('click', (e) => {
     sel.dispatchEvent(new Event('change'));
     return abrirMenu();
   }
+  if (e.target.closest('[data-menu-sinexacto]')) { estado.filtros.mes.sinExacto = !estado.filtros.mes.sinExacto; cerrarMenu(); return renderDe('mes')(); }
   if (e.target.closest('[data-menu-avisos]')) { cerrarMenu(); return abrirAvisos(); }
   if (e.target.closest('[data-menu-filtrar]')) { cerrarMenu(); return abrirFiltro(lista); }
   const ml = e.target.closest('[data-menu-lista]');
@@ -1227,9 +1256,9 @@ $('#lista-items').addEventListener('change', async (e) => {
 });
 
 // ---------------------------------------------------------------- filtros (Mes y Cuentas)
-const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null });
+const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null, sinExacto: false });
 estado.filtros = { mes: filtroVacio(), cuentas: filtroVacio() };
-const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0); };
+const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0) + (f.sinExacto ? 1 : 0); };
 
 function datosFiltro(x) {
   if (x.fecha_vencimiento) return {  // vencimiento
@@ -1237,8 +1266,9 @@ function datosFiltro(x) {
   return { medio: x.medio_pago ?? '', cat: x.categoria ?? '', dia: x.dia_vencimiento }; // cuenta
 }
 function filtrar(lista, arr, f = estado.filtros[lista]) {
-  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta) return arr;
+  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta && !f.sinExacto) return arr;
   return arr.filter((x) => {
+    if (f.sinExacto && x.fecha_vencimiento && !faltaExacto(x)) return false;
     const d = datosFiltro(x);
     if (f.medios.length && !f.medios.includes(d.medio)) return false;
     if (f.categorias.length && !f.categorias.includes(d.cat)) return false;
@@ -1279,6 +1309,7 @@ function describirFiltro(lista) {
   if (f.medios.length) partes.push(`Medio: ${f.medios.map(nombreMedio).join(', ')}`);
   if (f.categorias.length) partes.push(`Categoría: ${f.categorias.join(', ')}`);
   if (f.desde || f.hasta) partes.push(textoDias(f));
+  if (f.sinExacto) partes.push('Sin monto exacto');
   return partes.length ? `Filtro: ${partes.join(' · ')}` : '';
 }
 
@@ -1289,6 +1320,7 @@ function renderFiltrosActivos(lista) {
   if (f.medios.length) chips.push(chip('medios', f.medios.length === 1 ? nombreMedio(f.medios[0]) : `${f.medios.length} medios de pago`));
   if (f.categorias.length) chips.push(chip('categorias', f.categorias.length === 1 ? f.categorias[0] : `${f.categorias.length} categorías`));
   if (f.desde || f.hasta) chips.push(chip('dias', textoDias(f)));
+  if (f.sinExacto) chips.push(chip('sinExacto', 'Sin monto exacto'));
   cont.innerHTML = chips.join('') + (chips.length > 1 ? `<button type="button" class="limpiar" data-quitar="todo" data-lista="${lista}">Quitar filtros</button>` : '');
   cont.hidden = !chips.length;
   document.querySelectorAll(`[data-filtrar="${lista}"]`).forEach((b) => (b.textContent = chips.length ? `⚲ Filtrar (${chips.length})` : '⚲ Filtrar'));
@@ -1301,6 +1333,7 @@ document.addEventListener('click', (e) => {
     const lista = q.dataset.lista, f = estado.filtros[lista];
     if (q.dataset.quitar === 'todo') estado.filtros[lista] = filtroVacio();
     else if (q.dataset.quitar === 'dias') { f.desde = null; f.hasta = null; }
+    else if (q.dataset.quitar === 'sinExacto') f.sinExacto = false;
     else f[q.dataset.quitar] = [];
     return renderDe(lista)();
   }
@@ -1316,13 +1349,15 @@ async function abrirFiltro(lista) {
   $('#filtro-medios').innerHTML = casillas([...nombresLista('medios'), ''], f.medios, 'medios');
   $('#filtro-categorias').innerHTML = casillas(nombresLista('categorias'), f.categorias, 'categorias');
   form.desde.value = f.desde ?? ''; form.hasta.value = f.hasta ?? '';
+  $('#filtro-exacto').hidden = lista !== 'mes';
+  form.sin_exacto.checked = !!f.sinExacto;
   const r = await abrirDialogo(dlg);
   if (r === 'limpiar') estado.filtros[lista] = filtroVacio();
   else if (r === 'ok') {
     const marcados = (g) => [...form.querySelectorAll(`input[data-grupo="${g}"]:checked`)].map((i) => i.value);
     let desde = Number(form.desde.value) || null, hasta = Number(form.hasta.value) || null;
     if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
-    estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta };
+    estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta, sinExacto: lista === 'mes' && form.sin_exacto.checked };
   } else return;
   renderDe(lista)();
 }
