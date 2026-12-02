@@ -415,3 +415,7 @@ mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inh
 .en-drive { color: var(--verde); font-weight: 600; }
 .aviso-config { color: var(--ambar); }
 #drive-meses small { color: var(--gris); }
+.progreso { height: 10px; border-radius: 99px; background: var(--borde); overflow: hidden; }
+.progreso span { display: block; height: 100%; width: 0; background: var(--verde); transition: width .3s ease; }
+#drive-resultado.exito { color: var(--verde); font-weight: 600; }
+#drive-resultado.error { color: var(--rojo); }

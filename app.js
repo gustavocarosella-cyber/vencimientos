@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '35'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '36'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -1081,7 +1081,7 @@ function abrirMenu() {
     <button class="opcion" role="menuitem" data-menu-lista="medios"><span class="marca">▤</span>Medios de pago…</button>
     <button class="opcion" role="menuitem" data-menu-avisos><span class="marca">🔔</span>Avisos…</button>
     ${htmlEspacio()}
-    <button class="opcion" role="menuitem" data-menu-drive><span class="marca">⇪</span>Pasar adjuntos a Google Drive…</button>
+    <button class="opcion" role="menuitem" data-menu-drive><span class="marca">⇪</span>Pasar adjuntos a Google Drive</button>
     <div class="sub-sec">Tema</div>
     ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
       const sel = leerPref('tema', 'auto') === k;
@@ -1767,8 +1767,8 @@ function avisoEspacio() {
   const p = pctEspacio();
   if (p < 80) return '';
   return p >= 95
-    ? `El espacio para adjuntos está casi lleno (${p}%). Pasá a Google Drive los adjuntos de meses viejos y borralos de la app (⋮ → Pasar adjuntos a Google Drive…).`
-    : `El espacio para adjuntos va por el ${p}%. Es buen momento para pasar a Google Drive los adjuntos de meses viejos y borrarlos de la app (⋮ → Pasar adjuntos a Google Drive…).`;
+    ? `El espacio para adjuntos está casi lleno (${p}%). Pasá a Google Drive los adjuntos de meses viejos y borralos de la app (⋮ → Pasar adjuntos a Google Drive).`
+    : `El espacio para adjuntos va por el ${p}%. Es buen momento para pasar a Google Drive los adjuntos de meses viejos y borrarlos de la app (⋮ → Pasar adjuntos a Google Drive).`;
 }
 function htmlEspacio() {
   const p = pctEspacio();
@@ -1993,7 +1993,8 @@ const conceptoDe = (a) => a.vencimientos?.cuentas?.nombre ?? a.vencimientos?.nom
 
 async function abrirDrive() {
   const cont = $('#drive-meses'), res = $('#drive-resultado');
-  res.textContent = '';
+  res.textContent = ''; res.classList.remove('exito', 'error');
+  $('#drive-progreso').hidden = true;
   $('#drive-falta-config').hidden = !!GOOGLE_CLIENT_ID;
   $('#drive-pasar').disabled = !GOOGLE_CLIENT_ID;
   cont.innerHTML = '<p class="ayuda-dlg">Buscando adjuntos…</p>';
@@ -2032,12 +2033,16 @@ $('#drive-pasar').addEventListener('click', async (e) => {
     tok = await pedirTokenDrive();
   } catch (err) { res.textContent = `No se pudo conectar con Google: ${err.message}`; return; }
   boton.disabled = true;
+  res.classList.remove('exito', 'error');
+  const barra = $('#drive-progreso'), relleno = barra.querySelector('span');
+  barra.hidden = false; relleno.style.width = '0%';
   let pasados = 0, borrados = 0, liberado = 0;
   const errores = [];
   try {
     const raiz = await carpeta(tok, DRIVE_CARPETA);
     for (const [i, a] of elegidos.entries()) {
       res.textContent = `Pasando ${i + 1} de ${elegidos.length}: ${a.nombre}…`;
+      relleno.style.width = `${Math.round((i / elegidos.length) * 100)}%`;
       try {
         let url = a.url;
         if (!url) {
@@ -2062,22 +2067,28 @@ $('#drive-pasar').addEventListener('click', async (e) => {
           liberado += Number(a.tamano || 0); borrados++;
         }
       } catch (err) { errores.push(`${a.nombre}: ${err.message || err}`); }
+      relleno.style.width = `${Math.round(((i + 1) / elegidos.length) * 100)}%`;
     }
   } catch (err) { errores.push(err.message || String(err)); }
   boton.disabled = false;
   estado.espacioAdj = Math.max(0, estado.espacioAdj - liberado);
-  res.textContent = [
-    `Pasados a Drive: ${pasados}${borrar ? ` · borrados de la app: ${borrados} (se liberaron ${tamTexto(liberado)})` : ''}.`,
-    pasados || borrados ? `Están en tu Drive, carpeta “${DRIVE_CARPETA}”.` : '',
-    errores.length ? `No se pudieron pasar ${errores.length}: ${errores.slice(0, 3).join(' · ')}` : '',
-  ].filter(Boolean).join(' ');
+  const okTotal = elegidos.length - errores.length;
+  const pl = (n, s1, s2) => `${n} ${n === 1 ? s1 : s2}`;
+  res.classList.add(errores.length ? 'error' : 'exito');
+  res.textContent = errores.length
+    ? [`Se pasaron ${pl(okTotal, 'archivo', 'archivos')} de ${elegidos.length}.`,
+       `No se pudieron pasar ${errores.length}: ${errores.slice(0, 3).join(' · ')}`].join(' ')
+    : `✓ Listo: ${okTotal === 1 ? 'el archivo se pasó' : `los ${okTotal} archivos se pasaron`} con éxito a tu Google Drive, carpeta “${DRIVE_CARPETA}”.`
+      + (pasados < okTotal ? ` (${pl(okTotal - pasados, 'ya estaba', 'ya estaban')} en Drive.)` : '')
+      + (borrar ? ` Se ${borrados === 1 ? 'borró' : 'borraron'} de la app y se liberaron ${tamTexto(liberado)}.` : '');
+  toast(errores.length ? 'Algunos archivos no se pudieron pasar a Drive' : 'Adjuntos pasados a Google Drive con éxito');
   await Promise.all([cargarMes(), calcularEspacio()]);
   abrirDriveRefrescar();
 });
 // Re-lista los meses sin borrar el resultado
 async function abrirDriveRefrescar() {
-  const txt = $('#drive-resultado').textContent;
-  if (dlgDrive.open) { dlgDrive.close(); await abrirDrive(); $('#drive-resultado').textContent = txt; }
+  const r = $('#drive-resultado'), txt = r.textContent, clase = r.className;
+  if (dlgDrive.open) { dlgDrive.close(); await abrirDrive(); r.textContent = txt; r.className = clase; $('#drive-progreso').hidden = false; }
 }
 
 // ---------------------------------------------------------------- tema
