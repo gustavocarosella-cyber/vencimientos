@@ -709,7 +709,7 @@ alter table public.vencimientos add column if not exists saldo_ok boolean not nu
 
 -- 14. Adjuntos (facturas y comprobantes): bucket privado "adjuntos" con carpeta por usuario
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('adjuntos', 'adjuntos', false, 10485760, array['application/pdf','image/jpeg','image/png'])
+values ('adjuntos', 'adjuntos', false, 10485760, array['application/pdf','image/jpeg','image/png','text/plain','text/plain;charset=utf-8'])
 on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
 drop policy if exists "adjuntos_ver_propios" on storage.objects;
 drop policy if exists "adjuntos_subir_propios" on storage.objects;

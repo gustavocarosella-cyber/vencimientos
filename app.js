@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '37'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '38'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -1728,8 +1728,8 @@ $('#avisos-revisar').addEventListener('click', (e) => conEspera(e.currentTarget,
 // ---------------------------------------------------------------- adjuntos (facturas y comprobantes)
 const ADJ_LIMITE = 1024 ** 3;              // 1 GB del plan gratuito de Supabase (incluye todo el almacenamiento)
 const ADJ_MAX_ARCHIVO = 10 * 1024 ** 2;    // 10 MB por archivo
-const ADJ_TIPOS = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
-const ADJ_ACEPTA = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+const ADJ_TIPOS = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'text/plain': 'txt' };
+const ADJ_ACEPTA = '.pdf,.jpg,.jpeg,.png,.txt,application/pdf,image/jpeg,image/png,text/plain';
 const ADJ_TITULO = { factura: 'Facturas', comprobante: 'Comprobantes de pago' };
 estado.espacioAdj = 0;
 
@@ -1738,7 +1738,7 @@ const pctEspacio = () => Math.round((estado.espacioAdj / ADJ_LIMITE) * 100);
 function mimeDe(file) {
   if (ADJ_TIPOS[file.type]) return file.type;
   const ext = (file.name.split('.').pop() || '').toLowerCase();
-  return { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }[ext] || null;
+  return { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', txt: 'text/plain' }[ext] || null;
 }
 const nombreLimpio = (n) => n.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_').slice(-80);
 
@@ -1798,11 +1798,11 @@ function renderAdjuntos(cont, v) {
       <div class="adj-cab"><span>${ADJ_TITULO[tipo]}${items.length ? ` (${items.length})` : ''}</span>
         <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label></div>
       ${items.map((a) => `<div class="adj-item">
-          <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="${a.ruta ? 'Ver' : 'Abrir el enlace'}">${a.mime === 'enlace' ? '🔗' : a.mime === 'application/pdf' ? '📄' : '🖼️'} <span>${esc(a.nombre)}</span></button>
+          <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="${a.ruta ? 'Ver' : 'Abrir el enlace'}">${a.mime === 'enlace' ? '🔗' : a.mime === 'application/pdf' ? '📄' : a.mime === 'text/plain' ? '📝' : '🖼️'} <span>${esc(a.nombre)}</span></button>
           <small>${a.ruta ? tamTexto(a.tamano) : ''}${a.url && a.mime !== 'enlace' ? `${a.ruta ? ' · ' : ''}<a class="en-drive" href="${esc(a.url)}" target="_blank" rel="noopener" title="Abrir la copia en Google Drive">Drive ✓</a>` : ''}</small>
           <button type="button" class="adj-borrar" data-borrar-adj="${a.id}" aria-label="Borrar ${esc(a.nombre)}">✕</button>
         </div>`).join('')}
-      <div class="adj-soltar">${items.length ? 'Arrastrá más archivos acá' : 'Arrastrá archivos acá o tocá “+ Adjuntar”'} · PDF, JPG o PNG</div>
+      <div class="adj-soltar">${items.length ? 'Arrastrá más archivos acá' : 'Arrastrá archivos acá o tocá “+ Adjuntar”'} · PDF, JPG, PNG o TXT</div>
       <div class="adj-enlace"><input type="url" inputmode="url" placeholder="o pegá un enlace de Google Drive" data-enlace="${tipo}" autocomplete="off">
         <button type="button" class="btn chico" data-agregar-enlace="${tipo}">Agregar</button></div>
     </div>`;
@@ -1817,13 +1817,13 @@ async function subirAdjuntos(cont, tipo, archivos) {
   let ok = 0;
   for (const file of archivos) {
     const mime = mimeDe(file);
-    if (!mime) { toast(`"${file.name}": solo se aceptan PDF, JPG o PNG`); continue; }
+    if (!mime) { toast(`"${file.name}": solo se aceptan PDF, JPG, PNG o TXT`); continue; }
     cont.querySelector(`[data-tipo="${tipo}"] .adj-soltar`).textContent = `Subiendo ${file.name}…`;
     const a = await achicar(file, mime);
     if (a.blob.size > ADJ_MAX_ARCHIVO) { toast(`"${file.name}" pesa ${tamTexto(a.blob.size)}: el máximo es 10 MB`); continue; }
     if (estado.espacioAdj + a.blob.size > ADJ_LIMITE) { toast('No hay más espacio para adjuntos: pasá los viejos a Google Drive y borralos de la app'); break; }
     const ruta = `${estado.uid}/${v.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}-${nombreLimpio(a.nombre)}`;
-    const up = await sb.storage.from('adjuntos').upload(ruta, a.blob, { contentType: a.mime, upsert: false });
+    const up = await sb.storage.from('adjuntos').upload(ruta, a.blob, { contentType: a.mime === 'text/plain' ? 'text/plain;charset=utf-8' : a.mime, upsert: false });
     if (up.error) { fallo(up.error, `subir "${file.name}"`); continue; }
     const fila = { vencimiento_id: v.id, tipo, nombre: a.nombre, ruta, mime: a.mime, tamano: a.blob.size };
     const ins = await sb.from('adjuntos').insert(fila).select('id, tipo, nombre, ruta, mime, tamano, url').single();
