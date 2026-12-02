@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '29'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '30'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -297,6 +297,8 @@ function claseVenc(v) {
 
 // Falta cargar el monto exacto: vencimientos de cuentas (pagados o no) cuyo monto sigue siendo estimado
 const faltaExacto = (v) => !!v.cuenta_id && !v.monto_exacto;
+// Débito automático pendiente cuyo saldo en la cuenta todavía no se verificó
+const faltaSaldo = (v) => !!v.cuentas?.debito_automatico && !v.saldo_ok && (v.estado === 'pendiente' || v.estado === 'a_revisar');
 
 function itemVenc(v, flechas = '') {
   const f = deISO(v.fecha_vencimiento);
@@ -306,7 +308,9 @@ function itemVenc(v, flechas = '') {
   const chips = [];
   if (v.estado === 'a_revisar') chips.push('<span class="chip ambar">a revisar</span>');
   if (v.estado === 'debitado') chips.push('<span class="chip verde">debitado</span>');
-  else if (c.debito_automatico && !hecho) chips.push('<span class="chip">débito auto</span>');
+  else if (c.debito_automatico && !hecho) chips.push(v.saldo_ok
+    ? '<span class="chip verde" title="Saldo verificado">débito auto · saldo ✓</span>'
+    : `<button type="button" class="chip alerta" data-saldo-ok="${v.id}" title="Tocá cuando verifiques que la cuenta tiene saldo">⚠ verificar saldo</button>`);
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
   if (!v.cuenta_id) chips.push('<span class="chip suelto">único</span>');
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
@@ -394,9 +398,20 @@ $('#lista-mes').addEventListener('click', async (e) => {
   if (estado.reordenando === 'mes') return;
   const btn = e.target.closest('[data-pagar]');
   if (btn) { e.stopPropagation(); return alternarPago(btn.dataset.pagar); }
+  const so = e.target.closest('[data-saldo-ok]');
+  if (so) { e.stopPropagation(); return marcarSaldoOk(so.dataset.saldoOk); }
   const item = e.target.closest('[data-venc]');
   if (item) editarVenc(item.dataset.venc);
 });
+
+async function marcarSaldoOk(id) {
+  const v = estado.vencimientos.find((x) => x.id === id);
+  if (!confirm(`¿Confirmás que la cuenta de "${v.cuentas?.nombre}" tiene saldo para el débito?`)) return;
+  v.saldo_ok = true; renderMes();
+  const { error } = await sb.from('vencimientos').update({ saldo_ok: true }).eq('id', id);
+  if (error) { fallo(error); return cargarMes(); }
+  toast('Saldo verificado');
+}
 
 async function alternarPago(id) {
   const v = estado.vencimientos.find((x) => x.id === id);
@@ -419,6 +434,8 @@ async function editarVenc(id) {
   f.estado.value = v.estado;
   f.fecha_pago.value = v.fecha_pago ?? '';
   f.notas.value = v.notas ?? '';
+  $('#venc-saldo-fila').hidden = !v.cuentas?.debito_automatico;
+  f.saldo_ok.checked = !!v.saldo_ok;
   f.querySelector(`[name=monto_tipo][value=${v.monto_exacto ? 'exacto' : 'estimado'}]`).checked = true;
   setTimeout(() => { f.monto.focus(); f.monto.select(); }, 50);
 
@@ -438,6 +455,7 @@ async function editarVenc(id) {
     fecha_pago: f.fecha_pago.value || null,
     notas: f.notas.value.trim() || null,
     monto_exacto: f.monto_tipo.value === 'exacto',
+    saldo_ok: f.saldo_ok.checked,
   };
   if ((cambios.estado === 'pagado' || cambios.estado === 'debitado') && !cambios.fecha_pago) cambios.fecha_pago = iso(hoy());
   if (cambios.estado === 'pendiente' || cambios.estado === 'a_revisar') cambios.fecha_pago = null;
@@ -1256,9 +1274,9 @@ $('#lista-items').addEventListener('change', async (e) => {
 });
 
 // ---------------------------------------------------------------- filtros (Mes y Cuentas)
-const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null, sinExacto: false });
+const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null, sinExacto: false, sinSaldo: false, vence: 'todos' });
 estado.filtros = { mes: filtroVacio(), cuentas: filtroVacio() };
-const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0) + (f.sinExacto ? 1 : 0); };
+const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0) + (f.sinExacto ? 1 : 0) + (f.sinSaldo ? 1 : 0) + (f.vence && f.vence !== 'todos' ? 1 : 0); };
 
 function datosFiltro(x) {
   if (x.fecha_vencimiento) return {  // vencimiento
@@ -1266,9 +1284,14 @@ function datosFiltro(x) {
   return { medio: x.medio_pago ?? '', cat: x.categoria ?? '', dia: x.dia_vencimiento }; // cuenta
 }
 function filtrar(lista, arr, f = estado.filtros[lista]) {
-  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta && !f.sinExacto) return arr;
+  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta && !f.sinExacto && !f.sinSaldo && (f.vence ?? 'todos') === 'todos') return arr;
   return arr.filter((x) => {
-    if (f.sinExacto && x.fecha_vencimiento && !faltaExacto(x)) return false;
+    if (x.fecha_vencimiento) {
+      if (f.sinExacto && !faltaExacto(x)) return false;
+      if (f.sinSaldo && !faltaSaldo(x)) return false;
+      if (f.vence === 'vencidos' && claseVenc(x) !== 'vencido') return false;
+      if (f.vence === 'proximos' && !['vencido', 'proximo'].includes(claseVenc(x))) return false;
+    }
     const d = datosFiltro(x);
     if (f.medios.length && !f.medios.includes(d.medio)) return false;
     if (f.categorias.length && !f.categorias.includes(d.cat)) return false;
@@ -1304,12 +1327,15 @@ function textoDias(f) {
   return f.desde ? `Desde el día ${f.desde}` : `Hasta el día ${f.hasta}`;
 }
 const nombreMedio = (n) => n || 'Sin medio';
+const TEXTO_VENCE = { vencidos: 'Vencidos', proximos: 'Vencidos y próximos (3 días)' };
 function describirFiltro(lista) {
   const f = estado.filtros[lista], partes = [];
   if (f.medios.length) partes.push(`Medio: ${f.medios.map(nombreMedio).join(', ')}`);
   if (f.categorias.length) partes.push(`Categoría: ${f.categorias.join(', ')}`);
   if (f.desde || f.hasta) partes.push(textoDias(f));
   if (f.sinExacto) partes.push('Sin monto exacto');
+  if (f.sinSaldo) partes.push('Débitos sin saldo verificado');
+  if (f.vence && f.vence !== 'todos') partes.push(TEXTO_VENCE[f.vence]);
   return partes.length ? `Filtro: ${partes.join(' · ')}` : '';
 }
 
@@ -1321,6 +1347,8 @@ function renderFiltrosActivos(lista) {
   if (f.categorias.length) chips.push(chip('categorias', f.categorias.length === 1 ? f.categorias[0] : `${f.categorias.length} categorías`));
   if (f.desde || f.hasta) chips.push(chip('dias', textoDias(f)));
   if (f.sinExacto) chips.push(chip('sinExacto', 'Sin monto exacto'));
+  if (f.sinSaldo) chips.push(chip('sinSaldo', 'Débitos sin saldo verificado'));
+  if (f.vence && f.vence !== 'todos') chips.push(chip('vence', TEXTO_VENCE[f.vence]));
   cont.innerHTML = chips.join('') + (chips.length > 1 ? `<button type="button" class="limpiar" data-quitar="todo" data-lista="${lista}">Quitar filtros</button>` : '');
   cont.hidden = !chips.length;
   document.querySelectorAll(`[data-filtrar="${lista}"]`).forEach((b) => (b.textContent = chips.length ? `⚲ Filtrar (${chips.length})` : '⚲ Filtrar'));
@@ -1334,6 +1362,8 @@ document.addEventListener('click', (e) => {
     if (q.dataset.quitar === 'todo') estado.filtros[lista] = filtroVacio();
     else if (q.dataset.quitar === 'dias') { f.desde = null; f.hasta = null; }
     else if (q.dataset.quitar === 'sinExacto') f.sinExacto = false;
+    else if (q.dataset.quitar === 'sinSaldo') f.sinSaldo = false;
+    else if (q.dataset.quitar === 'vence') f.vence = 'todos';
     else f[q.dataset.quitar] = [];
     return renderDe(lista)();
   }
@@ -1349,15 +1379,19 @@ async function abrirFiltro(lista) {
   $('#filtro-medios').innerHTML = casillas([...nombresLista('medios'), ''], f.medios, 'medios');
   $('#filtro-categorias').innerHTML = casillas(nombresLista('categorias'), f.categorias, 'categorias');
   form.desde.value = f.desde ?? ''; form.hasta.value = f.hasta ?? '';
-  $('#filtro-exacto').hidden = lista !== 'mes';
+  $('#filtro-exacto').hidden = $('#filtro-vence').hidden = lista !== 'mes';
   form.sin_exacto.checked = !!f.sinExacto;
+  form.sin_saldo.checked = !!f.sinSaldo;
+  form.querySelector(`[name=vence][value=${f.vence || 'todos'}]`).checked = true;
   const r = await abrirDialogo(dlg);
   if (r === 'limpiar') estado.filtros[lista] = filtroVacio();
   else if (r === 'ok') {
     const marcados = (g) => [...form.querySelectorAll(`input[data-grupo="${g}"]:checked`)].map((i) => i.value);
     let desde = Number(form.desde.value) || null, hasta = Number(form.hasta.value) || null;
     if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
-    estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta, sinExacto: lista === 'mes' && form.sin_exacto.checked };
+    estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta,
+      sinExacto: lista === 'mes' && form.sin_exacto.checked, sinSaldo: lista === 'mes' && form.sin_saldo.checked,
+      vence: lista === 'mes' ? form.vence.value : 'todos' };
   } else return;
   renderDe(lista)();
 }

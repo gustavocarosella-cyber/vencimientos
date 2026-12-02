@@ -383,3 +383,8 @@ mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inh
 .tipo-monto input[value=estimado]:checked + span { background: var(--ambar-claro); color: var(--ambar); border: 1px dashed var(--ambar); font-weight: 600; }
 .tipo-monto input[value=exacto]:checked + span { background: var(--verde-claro); color: var(--verde); border-color: var(--verde); font-weight: 600; }
 .tipo-monto input:focus-visible + span { outline: 2px solid var(--azul, #1f3a5f); outline-offset: 2px; }
+
+/* Débito automático sin saldo verificado: llama la atención */
+.chip.alerta { background: #d9480f; color: #fff; font-weight: 700; border: 0; cursor: pointer; font-family: inherit; line-height: 1.5; }
+.chip.alerta:hover { filter: brightness(1.1); }
+:root[data-tema="oscuro"] .chip.alerta { background: #ff8a4c; color: #1a1a1a; }

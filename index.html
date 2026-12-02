@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=29">
+  <link rel="stylesheet" href="styles.css?v=30">
 </head>
 <body>
 
@@ -153,6 +153,7 @@
         <label><input type="radio" name="monto_tipo" value="estimado"><span>≈ Estimado</span></label>
         <label><input type="radio" name="monto_tipo" value="exacto"><span>✓ Exacto</span></label>
       </div>
+      <label class="check" id="venc-saldo-fila"><input name="saldo_ok" type="checkbox"> Verifiqué que la cuenta tiene saldo para el débito</label>
       <label>Vence <input name="fecha_vencimiento" type="date" required></label>
       <label>Estado
         <select name="estado">
@@ -275,8 +276,18 @@
       <h2 id="filtro-titulo">Filtrar</h2>
       <fieldset><legend>Medio de pago</legend><div class="opciones-filtro" id="filtro-medios"></div></fieldset>
       <fieldset><legend>Categoría</legend><div class="opciones-filtro" id="filtro-categorias"></div></fieldset>
-      <fieldset id="filtro-exacto"><legend>Monto</legend>
-        <label class="check"><input name="sin_exacto" type="checkbox"> Solo los que no tienen el monto exacto cargado</label>
+      <fieldset id="filtro-vence"><legend>Vencimiento</legend>
+        <div class="opciones-filtro">
+          <label class="check"><input type="radio" name="vence" value="todos"> Todos</label>
+          <label class="check"><input type="radio" name="vence" value="vencidos"> Solo vencidos</label>
+          <label class="check"><input type="radio" name="vence" value="proximos"> Vencidos y próximos a vencer (3 días)</label>
+        </div>
+      </fieldset>
+      <fieldset id="filtro-exacto"><legend>Controles pendientes</legend>
+        <div class="opciones-filtro">
+          <label class="check"><input name="sin_exacto" type="checkbox"> Sin monto exacto cargado</label>
+          <label class="check"><input name="sin_saldo" type="checkbox"> Débitos automáticos sin saldo verificado</label>
+        </div>
       </fieldset>
       <fieldset><legend>Día de vencimiento</legend>
         <div class="fila">
@@ -363,6 +374,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=29"></script>
+  <script type="module" src="app.js?v=30"></script>
 </body>
 </html>

@@ -703,3 +703,6 @@ begin
   get diagnostics v_creados = row_count;
   return v_creados;
 end $$;
+
+-- 13. Débitos automáticos: marca de "saldo verificado" por vencimiento (se tilda a mano en Mes)
+alter table public.vencimientos add column if not exists saldo_ok boolean not null default false;
