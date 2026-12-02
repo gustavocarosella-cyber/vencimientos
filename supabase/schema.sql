@@ -737,3 +737,11 @@ drop policy if exists "adjuntos_propios" on public.adjuntos;
 create policy "adjuntos_propios" on public.adjuntos for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update, delete on public.adjuntos to authenticated;
+
+-- 15. Adjuntos como enlace (archivos en Google Drive): ruta opcional + url
+alter table public.adjuntos alter column ruta drop not null;
+alter table public.adjuntos add column if not exists url text;
+alter table public.adjuntos drop constraint if exists adjuntos_ruta_o_url;
+alter table public.adjuntos add constraint adjuntos_ruta_o_url check (ruta is not null or url is not null);
+alter table public.adjuntos drop constraint if exists adjuntos_url_http;
+alter table public.adjuntos add constraint adjuntos_url_http check (url is null or url ~* '^https?://');

@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=32">
+  <link rel="stylesheet" href="styles.css?v=33">
 </head>
 <body>
 
@@ -353,6 +353,21 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-drive">
+    <form method="dialog" id="form-drive">
+      <h2>Pasar adjuntos a Google Drive</h2>
+      <p class="ayuda-dlg">Se copian a tu Drive, en la carpeta “Vencimientos GLC”, con una subcarpeta por mes. Cada archivo queda con el nombre de la cuenta y si es factura o comprobante.</p>
+      <p class="ayuda-dlg aviso-config" id="drive-falta-config" hidden>Falta conectar la app con Google (un paso de configuración que se hace una sola vez). Hasta entonces este botón no funciona.</p>
+      <fieldset><legend>Meses</legend><div class="opciones-filtro" id="drive-meses"></div></fieldset>
+      <label class="check"><input type="checkbox" name="borrar"> Después de pasarlos, borrarlos de la app para liberar espacio (quedan como enlace al archivo en Drive)</label>
+      <p class="ayuda-dlg" id="drive-resultado" aria-live="polite"></p>
+      <div class="botones">
+        <button class="btn primario" type="button" id="drive-pasar">Pasar a Drive</button>
+        <button class="btn" value="cerrar">Cerrar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -377,6 +392,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=32"></script>
+  <script type="module" src="app.js?v=33"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '32'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '33'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -267,7 +267,7 @@ async function entrar() {
 async function cargarMes() {
   actualizarTitulo();
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes), adjuntos(id, tipo, nombre, ruta, mime, tamano)')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes), adjuntos(id, tipo, nombre, ruta, mime, tamano, url)')
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -1081,6 +1081,7 @@ function abrirMenu() {
     <button class="opcion" role="menuitem" data-menu-lista="medios"><span class="marca">▤</span>Medios de pago…</button>
     <button class="opcion" role="menuitem" data-menu-avisos><span class="marca">🔔</span>Avisos…</button>
     ${htmlEspacio()}
+    <button class="opcion" role="menuitem" data-menu-drive><span class="marca">⇪</span>Pasar adjuntos a Google Drive…</button>
     <div class="sub-sec">Tema</div>
     ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
       const sel = leerPref('tema', 'auto') === k;
@@ -1127,6 +1128,7 @@ menu.addEventListener('click', (e) => {
   }
   if (e.target.closest('[data-menu-sinexacto]')) { estado.filtros.mes.sinExacto = !estado.filtros.mes.sinExacto; cerrarMenu(); return renderDe('mes')(); }
   if (e.target.closest('[data-menu-avisos]')) { cerrarMenu(); return abrirAvisos(); }
+  if (e.target.closest('[data-menu-drive]')) { cerrarMenu(); return abrirDrive(); }
   if (e.target.closest('[data-menu-filtrar]')) { cerrarMenu(); return abrirFiltro(lista); }
   const ml = e.target.closest('[data-menu-lista]');
   if (ml) { cerrarMenu(); return configurarLista(ml.dataset.menuLista); }
@@ -1758,15 +1760,15 @@ async function achicar(file, mime) {
 }
 
 async function calcularEspacio() {
-  const { data } = await sb.from('adjuntos').select('tamano');
+  const { data } = await sb.from('adjuntos').select('tamano').not('ruta', 'is', null);
   estado.espacioAdj = (data ?? []).reduce((a, x) => a + Number(x.tamano || 0), 0);
 }
 function avisoEspacio() {
   const p = pctEspacio();
   if (p < 80) return '';
   return p >= 95
-    ? `El espacio para adjuntos está casi lleno (${p}%). Pasá a Google Drive los adjuntos de meses viejos y borralos de la app para liberar lugar.`
-    : `El espacio para adjuntos va por el ${p}%. Es buen momento para pasar a Google Drive los adjuntos de meses viejos y borrarlos de la app.`;
+    ? `El espacio para adjuntos está casi lleno (${p}%). Pasá a Google Drive los adjuntos de meses viejos y borralos de la app (⋮ → Pasar adjuntos a Google Drive…).`
+    : `El espacio para adjuntos va por el ${p}%. Es buen momento para pasar a Google Drive los adjuntos de meses viejos y borrarlos de la app (⋮ → Pasar adjuntos a Google Drive…).`;
 }
 function htmlEspacio() {
   const p = pctEspacio();
@@ -1796,11 +1798,13 @@ function renderAdjuntos(cont, v) {
       <div class="adj-cab"><span>${ADJ_TITULO[tipo]}${items.length ? ` (${items.length})` : ''}</span>
         <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label></div>
       ${items.map((a) => `<div class="adj-item">
-          <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="Ver">${a.mime === 'application/pdf' ? '📄' : '🖼️'} <span>${esc(a.nombre)}</span></button>
-          <small>${tamTexto(a.tamano)}</small>
+          <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="${a.ruta ? 'Ver' : 'Abrir el enlace'}">${a.mime === 'enlace' ? '🔗' : a.mime === 'application/pdf' ? '📄' : '🖼️'} <span>${esc(a.nombre)}</span></button>
+          <small>${a.ruta ? tamTexto(a.tamano) : ''}${a.url && a.mime !== 'enlace' ? `${a.ruta ? ' · ' : ''}<span class="en-drive" title="Copia en Google Drive">Drive ✓</span>` : ''}</small>
           <button type="button" class="adj-borrar" data-borrar-adj="${a.id}" aria-label="Borrar ${esc(a.nombre)}">✕</button>
         </div>`).join('')}
       <div class="adj-soltar">${items.length ? 'Arrastrá más archivos acá' : 'Arrastrá archivos acá o tocá “+ Adjuntar”'} · PDF, JPG o PNG</div>
+      <div class="adj-enlace"><input type="url" inputmode="url" placeholder="o pegá un enlace de Google Drive" data-enlace="${tipo}" autocomplete="off">
+        <button type="button" class="btn chico" data-agregar-enlace="${tipo}">Agregar</button></div>
     </div>`;
   };
   cont.innerHTML = bloque('factura') + bloque('comprobante') + (avisoEspacio() ? `<p class="espacio-aviso">${avisoEspacio()}</p>` : '');
@@ -1822,7 +1826,7 @@ async function subirAdjuntos(cont, tipo, archivos) {
     const up = await sb.storage.from('adjuntos').upload(ruta, a.blob, { contentType: a.mime, upsert: false });
     if (up.error) { fallo(up.error, `subir "${file.name}"`); continue; }
     const fila = { vencimiento_id: v.id, tipo, nombre: a.nombre, ruta, mime: a.mime, tamano: a.blob.size };
-    const ins = await sb.from('adjuntos').insert(fila).select('id, tipo, nombre, ruta, mime, tamano').single();
+    const ins = await sb.from('adjuntos').insert(fila).select('id, tipo, nombre, ruta, mime, tamano, url').single();
     if (ins.error) { await sb.storage.from('adjuntos').remove([ruta]); fallo(ins.error, `guardar "${file.name}"`); continue; }
     (v.adjuntos ??= []).push(ins.data);
     estado.espacioAdj += a.blob.size;
@@ -1836,6 +1840,7 @@ async function subirAdjuntos(cont, tipo, archivos) {
 async function verAdjunto(cont, id) {
   const v = vencDeZona(cont), a = v?.adjuntos?.find((x) => x.id === id);
   if (!a) return;
+  if (!a.ruta) { window.open(a.url, '_blank', 'noopener'); return; }
   const w = window.open('', '_blank');   // se abre ya (si no, el navegador lo bloquea) y después se carga
   const { data, error } = await sb.storage.from('adjuntos').createSignedUrl(a.ruta, 600);
   if (error) { w?.close(); return fallo(error, 'abrir el archivo'); }
@@ -1844,16 +1849,43 @@ async function verAdjunto(cont, id) {
 
 async function borrarAdjunto(cont, id) {
   const v = vencDeZona(cont), a = v?.adjuntos?.find((x) => x.id === id);
-  if (!a || !confirm(`¿Borrar "${a.nombre}"?\nNo se puede deshacer.`)) return;
-  const r1 = await sb.storage.from('adjuntos').remove([a.ruta]);
-  if (r1.error) return fallo(r1.error, 'borrar el archivo');
+  if (!a || !confirm(a.ruta ? `¿Borrar "${a.nombre}"?\nNo se puede deshacer.` : `¿Quitar el enlace "${a.nombre}"?\n(El archivo en Google Drive no se toca.)`)) return;
+  if (a.ruta) {
+    const r1 = await sb.storage.from('adjuntos').remove([a.ruta]);
+    if (r1.error) return fallo(r1.error, 'borrar el archivo');
+  }
   const r2 = await sb.from('adjuntos').delete().eq('id', a.id);
   if (r2.error) return fallo(r2.error, 'borrar el archivo');
   v.adjuntos = v.adjuntos.filter((x) => x.id !== id);
   estado.espacioAdj = Math.max(0, estado.espacioAdj - Number(a.tamano || 0));
   renderAdjuntos(cont, v);
   renderMes();
-  toast('Archivo borrado');
+  toast(a.ruta ? 'Archivo borrado' : 'Enlace quitado');
+}
+
+// Enlaces (p. ej. archivos que ya están en Google Drive): uno o varios por zona, separados por espacio o renglón
+async function agregarEnlace(cont, tipo) {
+  const v = vencDeZona(cont), inp = cont.querySelector(`[data-enlace="${tipo}"]`);
+  const urls = inp.value.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+  if (!v || !urls.length) return;
+  const malos = urls.filter((u) => !/^https?:\/\/\S+$/i.test(u));
+  if (malos.length) return toast('Eso no parece un enlace: tiene que empezar con https://');
+  let n = (v.adjuntos ?? []).filter((a) => a.tipo === tipo && a.mime === 'enlace').length;
+  for (const url of urls) {
+    n++;
+    let nombre;
+    try {
+      const h = new URL(url).hostname;
+      nombre = /(^|\.)google\.com$/.test(h) ? `${tipo === 'factura' ? 'Factura' : 'Comprobante'} en Google Drive${n > 1 ? ` (${n})` : ''}` : h.replace(/^www\./, '');
+    } catch { nombre = 'Enlace'; }
+    const ins = await sb.from('adjuntos').insert({ vencimiento_id: v.id, tipo, nombre, ruta: null, url, mime: 'enlace', tamano: 0 })
+      .select('id, tipo, nombre, ruta, mime, tamano, url').single();
+    if (ins.error) return fallo(ins.error, 'agregar el enlace');
+    (v.adjuntos ??= []).push(ins.data);
+  }
+  renderAdjuntos(cont, v);
+  renderMes();
+  toast(urls.length === 1 ? 'Enlace agregado' : `${urls.length} enlaces agregados`);
 }
 
 // Antes de borrar vencimientos (o una cuenta entera): se borran sus archivos para que no queden huérfanos
@@ -1861,9 +1893,10 @@ async function borrarArchivosDe({ vencId, cuentaId }) {
   let q = sb.from('adjuntos').select('ruta, tamano, vencimientos!inner(cuenta_id)');
   q = vencId ? q.eq('vencimiento_id', vencId) : q.eq('vencimientos.cuenta_id', cuentaId);
   const { data } = await q;
-  if (!data?.length) return;
-  await sb.storage.from('adjuntos').remove(data.map((x) => x.ruta));
-  estado.espacioAdj = Math.max(0, estado.espacioAdj - data.reduce((s, x) => s + Number(x.tamano || 0), 0));
+  const conArchivo = (data ?? []).filter((x) => x.ruta);
+  if (!conArchivo.length) return;
+  await sb.storage.from('adjuntos').remove(conArchivo.map((x) => x.ruta));
+  estado.espacioAdj = Math.max(0, estado.espacioAdj - conArchivo.reduce((s, x) => s + Number(x.tamano || 0), 0));
 }
 
 document.querySelectorAll('.zona-adjuntos').forEach((cont) => {
@@ -1876,6 +1909,13 @@ document.querySelectorAll('.zona-adjuntos').forEach((cont) => {
     if (ver) return verAdjunto(cont, ver.dataset.verAdj);
     const bo = e.target.closest('[data-borrar-adj]');
     if (bo) return borrarAdjunto(cont, bo.dataset.borrarAdj);
+    const ae = e.target.closest('[data-agregar-enlace]');
+    if (ae) return agregarEnlace(cont, ae.dataset.agregarEnlace);
+  });
+  // Enter en el campo de enlace agrega el enlace (y no guarda/cierra el formulario)
+  cont.addEventListener('keydown', (e) => {
+    const inp = e.target.closest('[data-enlace]');
+    if (inp && e.key === 'Enter') { e.preventDefault(); agregarEnlace(cont, inp.dataset.enlace); }
   });
   cont.addEventListener('dragover', (e) => {
     const b = e.target.closest('.adj-bloque');
@@ -1895,6 +1935,150 @@ document.querySelectorAll('.zona-adjuntos').forEach((cont) => {
 // Soltar un archivo fuera de las zonas no debe abrirlo en el navegador (y salir de la app)
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => e.preventDefault());
+
+// ---------------------------------------------------------------- pasar adjuntos a Google Drive
+// Client ID de Google (OAuth, tipo "Aplicación web"). Es público: solo identifica a la app ante Google.
+const GOOGLE_CLIENT_ID = '';
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'; // solo ve los archivos y carpetas que crea esta app
+const DRIVE_CARPETA = 'Vencimientos GLC';
+const dlgDrive = $('#dlg-drive');
+let driveListos = [];    // adjuntos con archivo en la app (candidatos a pasar)
+let gisCargado = null, driveToken = null;
+
+function cargarGIS() {
+  gisCargado ??= new Promise((ok, mal) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://accounts.google.com/gsi/client';
+    sc.onload = ok; sc.onerror = () => { gisCargado = null; mal(new Error('no se pudo cargar el acceso de Google')); };
+    document.head.append(sc);
+  });
+  return gisCargado;
+}
+// Pide permiso a Google (ventanita de Google). Debe llamarse directo desde el clic.
+function pedirTokenDrive() {
+  if (driveToken && driveToken.vence > Date.now() + 60_000) return Promise.resolve(driveToken.valor);
+  return new Promise((ok, mal) => {
+    const cli = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID, scope: DRIVE_SCOPE, prompt: '',
+      callback: (r) => {
+        if (r.error) return mal(new Error(r.error === 'access_denied' ? 'no se dio permiso a Google Drive' : r.error));
+        driveToken = { valor: r.access_token, vence: Date.now() + Number(r.expires_in || 3600) * 1000 };
+        ok(driveToken.valor);
+      },
+      error_callback: (e) => mal(new Error(e?.type === 'popup_closed' ? 'se cerró la ventana de Google' : (e?.message || 'Google no respondió'))),
+    });
+    cli.requestAccessToken();
+  });
+}
+async function driveApi(tok, url, opciones = {}) {
+  const r = await fetch(url, { ...opciones, headers: { Authorization: `Bearer ${tok}`, ...(opciones.headers || {}) } });
+  if (!r.ok) throw new Error(`Google Drive respondió ${r.status}: ${(await r.text()).slice(0, 160)}`);
+  return r.json();
+}
+const carpetasDrive = new Map();
+async function carpeta(tok, nombre, padre) {
+  const clave = `${padre || 'root'}/${nombre}`;
+  if (carpetasDrive.has(clave)) return carpetasDrive.get(clave);
+  const q = `name='${nombre.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false and '${padre || 'root'}' in parents`;
+  const l = await driveApi(tok, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&spaces=drive`);
+  const id = l.files?.[0]?.id ?? (await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=id', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: nombre, mimeType: 'application/vnd.google-apps.folder', ...(padre ? { parents: [padre] } : {}) }),
+  })).id;
+  carpetasDrive.set(clave, id);
+  return id;
+}
+const mesDePeriodo = (periodo) => `${MESES[Number(periodo.slice(5, 7)) - 1]} ${periodo.slice(0, 4)}`;
+const conceptoDe = (a) => a.vencimientos?.cuentas?.nombre ?? a.vencimientos?.nombre ?? 'Pago';
+
+async function abrirDrive() {
+  const cont = $('#drive-meses'), res = $('#drive-resultado');
+  res.textContent = '';
+  $('#drive-falta-config').hidden = !!GOOGLE_CLIENT_ID;
+  $('#drive-pasar').disabled = !GOOGLE_CLIENT_ID;
+  cont.innerHTML = '<p class="ayuda-dlg">Buscando adjuntos…</p>';
+  dlgDrive.showModal();
+  if (GOOGLE_CLIENT_ID) cargarGIS().catch(() => {});
+  const { data, error } = await sb.from('adjuntos')
+    .select('id, tipo, nombre, ruta, mime, tamano, url, vencimientos!inner(periodo, nombre, cuentas(nombre))')
+    .not('ruta', 'is', null);
+  if (error) { cont.innerHTML = ''; return fallo(error, 'leer los adjuntos'); }
+  driveListos = data ?? [];
+  const meses = new Map();
+  for (const a of driveListos) {
+    const p = a.vencimientos.periodo;
+    const m = meses.get(p) ?? { n: 0, b: 0, ya: 0 };
+    m.n++; m.b += Number(a.tamano || 0); if (a.url) m.ya++;
+    meses.set(p, m);
+  }
+  const lista = [...meses].sort(([a], [b]) => a.localeCompare(b));
+  const actual = iso(primerDia(hoy()));
+  cont.innerHTML = lista.length ? lista.map(([p, m]) => `<label class="check"><input type="checkbox" name="mes" value="${p}" ${p < actual ? 'checked' : ''}>
+      ${mesDePeriodo(p)} <small>· ${m.n} archivo${m.n === 1 ? '' : 's'} · ${tamTexto(m.b)}${m.ya ? ` · ${m.ya} ya en Drive` : ''}</small></label>`).join('')
+    : '<p class="ayuda-dlg">No hay archivos adjuntos guardados en la app.</p>';
+  $('#drive-pasar').disabled = !GOOGLE_CLIENT_ID || !lista.length;
+}
+
+$('#drive-pasar').addEventListener('click', async (e) => {
+  const boton = e.currentTarget, res = $('#drive-resultado'), f = $('#form-drive');
+  const meses = [...f.querySelectorAll('[name=mes]:checked')].map((x) => x.value);
+  if (!meses.length) { res.textContent = 'Elegí al menos un mes.'; return; }
+  const borrar = f.borrar.checked;
+  const elegidos = driveListos.filter((a) => meses.includes(a.vencimientos.periodo));
+  if (borrar && !confirm(`Se van a pasar ${elegidos.length} archivo${elegidos.length === 1 ? '' : 's'} a tu Google Drive y después se borrarán de la app (quedan como enlace al archivo en Drive).\n\n¿Seguir?`)) return;
+  let tok;
+  try {
+    if (typeof google === 'undefined') { await cargarGIS(); res.textContent = 'Listo para conectar: tocá de nuevo “Pasar a Drive”.'; return; }
+    tok = await pedirTokenDrive();
+  } catch (err) { res.textContent = `No se pudo conectar con Google: ${err.message}`; return; }
+  boton.disabled = true;
+  let pasados = 0, borrados = 0, liberado = 0;
+  const errores = [];
+  try {
+    const raiz = await carpeta(tok, DRIVE_CARPETA);
+    for (const [i, a] of elegidos.entries()) {
+      res.textContent = `Pasando ${i + 1} de ${elegidos.length}: ${a.nombre}…`;
+      try {
+        let url = a.url;
+        if (!url) {
+          const sub = await carpeta(tok, `${a.vencimientos.periodo.slice(0, 7)} ${MESES[Number(a.vencimientos.periodo.slice(5, 7)) - 1]}`, raiz);
+          const dl = await sb.storage.from('adjuntos').download(a.ruta);
+          if (dl.error) throw dl.error;
+          const meta = { name: `${conceptoDe(a)} - ${a.tipo === 'factura' ? 'Factura' : 'Comprobante'} - ${a.nombre}`, parents: [sub], mimeType: a.mime };
+          const fd = new FormData();
+          fd.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+          fd.append('file', dl.data);
+          const up = await driveApi(tok, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', body: fd });
+          url = up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`;
+          const u = await sb.from('adjuntos').update({ url }).eq('id', a.id);
+          if (u.error) throw u.error;
+          a.url = url; pasados++;
+        }
+        if (borrar) {   // solo se borra si el archivo ya quedó en Drive
+          const rm = await sb.storage.from('adjuntos').remove([a.ruta]);
+          if (rm.error) throw rm.error;
+          const u2 = await sb.from('adjuntos').update({ ruta: null, tamano: 0 }).eq('id', a.id);
+          if (u2.error) throw u2.error;
+          liberado += Number(a.tamano || 0); borrados++;
+        }
+      } catch (err) { errores.push(`${a.nombre}: ${err.message || err}`); }
+    }
+  } catch (err) { errores.push(err.message || String(err)); }
+  boton.disabled = false;
+  estado.espacioAdj = Math.max(0, estado.espacioAdj - liberado);
+  res.textContent = [
+    `Pasados a Drive: ${pasados}${borrar ? ` · borrados de la app: ${borrados} (se liberaron ${tamTexto(liberado)})` : ''}.`,
+    pasados || borrados ? `Están en tu Drive, carpeta “${DRIVE_CARPETA}”.` : '',
+    errores.length ? `No se pudieron pasar ${errores.length}: ${errores.slice(0, 3).join(' · ')}` : '',
+  ].filter(Boolean).join(' ');
+  await Promise.all([cargarMes(), calcularEspacio()]);
+  abrirDriveRefrescar();
+});
+// Re-lista los meses sin borrar el resultado
+async function abrirDriveRefrescar() {
+  const txt = $('#drive-resultado').textContent;
+  if (dlgDrive.open) { dlgDrive.close(); await abrirDrive(); $('#drive-resultado').textContent = txt; }
+}
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');
