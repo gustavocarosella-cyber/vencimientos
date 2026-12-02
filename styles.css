@@ -421,3 +421,5 @@ mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inh
 #drive-resultado.error { color: var(--rojo); }
 a.en-drive { text-decoration: none; }
 a.en-drive:hover { text-decoration: underline; }
+.adj-cab { flex-wrap: wrap; }
+.adj-botones { display: inline-flex; gap: 6px; flex-wrap: nowrap; margin-left: auto; }

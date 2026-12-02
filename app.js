@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '38'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '39'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -1796,7 +1796,10 @@ function renderAdjuntos(cont, v) {
     const items = lista.filter((a) => a.tipo === tipo);
     return `<div class="adj-bloque" data-tipo="${tipo}">
       <div class="adj-cab"><span>${ADJ_TITULO[tipo]}${items.length ? ` (${items.length})` : ''}</span>
-        <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label></div>
+        <span class="adj-botones">
+          <button type="button" class="btn chico" data-pegar="${tipo}" title="Pegar una imagen o un texto copiado">📋 Pegar</button>
+          <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label>
+        </span></div>
       ${items.map((a) => `<div class="adj-item">
           <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="${a.ruta ? 'Ver' : 'Abrir el enlace'}">${a.mime === 'enlace' ? '🔗' : a.mime === 'application/pdf' ? '📄' : a.mime === 'text/plain' ? '📝' : '🖼️'} <span>${esc(a.nombre)}</span></button>
           <small>${a.ruta ? tamTexto(a.tamano) : ''}${a.url && a.mime !== 'enlace' ? `${a.ruta ? ' · ' : ''}<a class="en-drive" href="${esc(a.url)}" target="_blank" rel="noopener" title="Abrir la copia en Google Drive">Drive ✓</a>` : ''}</small>
@@ -1863,6 +1866,50 @@ async function borrarAdjunto(cont, id) {
   toast(a.ruta ? 'Archivo borrado' : 'Enlace quitado');
 }
 
+// Pegar desde el portapapeles: una imagen se guarda como PNG/JPG; un texto, como .txt.
+// Si lo copiado es solo un enlace (https://...), se agrega como enlace.
+async function pegarPortapapeles(cont, tipo) {
+  const sello = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16).replace(' ', '_').replace(':', '-');
+  let archivo = null, texto = '';
+  try {
+    if (navigator.clipboard?.read) {
+      for (const item of await navigator.clipboard.read()) {
+        const img = item.types.find((t) => t.startsWith('image/'));
+        if (img) {
+          let blob = await item.getType(img);
+          if (!['image/png', 'image/jpeg'].includes(blob.type)) {   // otros formatos (p. ej. webp) se pasan a PNG
+            const bmp = await createImageBitmap(blob), c = document.createElement('canvas');
+            c.width = bmp.width; c.height = bmp.height; c.getContext('2d').drawImage(bmp, 0, 0);
+            blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+          }
+          const ext = blob.type === 'image/jpeg' ? 'jpg' : 'png';
+          archivo = new File([blob], `imagen-pegada_${sello}.${ext}`, { type: blob.type });
+          break;
+        }
+        if (!texto && item.types.includes('text/plain')) texto = await (await item.getType('text/plain')).text();
+      }
+    } else if (navigator.clipboard?.readText) {
+      texto = await navigator.clipboard.readText();
+    } else {
+      return toast('Este navegador no permite pegar desde el portapapeles');
+    }
+  } catch (err) {
+    return toast(err?.name === 'NotAllowedError'
+      ? 'No hay permiso para leer el portapapeles: habilitalo en el candado de la barra de direcciones'
+      : 'No se pudo leer el portapapeles');
+  }
+  if (!archivo) {
+    texto = (texto || '').trim();
+    if (!texto) return toast('El portapapeles está vacío (copiá una imagen o un texto)');
+    if (texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u))) {   // solo enlaces
+      cont.querySelector(`[data-enlace="${tipo}"]`).value = texto;
+      return agregarEnlace(cont, tipo);
+    }
+    archivo = new File([texto], `texto-pegado_${sello}.txt`, { type: 'text/plain' });
+  }
+  return subirAdjuntos(cont, tipo, [archivo]);
+}
+
 // Enlaces (p. ej. archivos que ya están en Google Drive): uno o varios por zona, separados por espacio o renglón
 async function agregarEnlace(cont, tipo) {
   const v = vencDeZona(cont), inp = cont.querySelector(`[data-enlace="${tipo}"]`);
@@ -1911,6 +1958,8 @@ document.querySelectorAll('.zona-adjuntos').forEach((cont) => {
     if (bo) return borrarAdjunto(cont, bo.dataset.borrarAdj);
     const ae = e.target.closest('[data-agregar-enlace]');
     if (ae) return agregarEnlace(cont, ae.dataset.agregarEnlace);
+    const pg = e.target.closest('[data-pegar]');
+    if (pg) return pegarPortapapeles(cont, pg.dataset.pegar);
   });
   // Enter en el campo de enlace agrega el enlace (y no guarda/cierra el formulario)
   cont.addEventListener('keydown', (e) => {
