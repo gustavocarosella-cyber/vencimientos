@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '36'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '37'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -1799,7 +1799,7 @@ function renderAdjuntos(cont, v) {
         <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label></div>
       ${items.map((a) => `<div class="adj-item">
           <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="${a.ruta ? 'Ver' : 'Abrir el enlace'}">${a.mime === 'enlace' ? '🔗' : a.mime === 'application/pdf' ? '📄' : '🖼️'} <span>${esc(a.nombre)}</span></button>
-          <small>${a.ruta ? tamTexto(a.tamano) : ''}${a.url && a.mime !== 'enlace' ? `${a.ruta ? ' · ' : ''}<span class="en-drive" title="Copia en Google Drive">Drive ✓</span>` : ''}</small>
+          <small>${a.ruta ? tamTexto(a.tamano) : ''}${a.url && a.mime !== 'enlace' ? `${a.ruta ? ' · ' : ''}<a class="en-drive" href="${esc(a.url)}" target="_blank" rel="noopener" title="Abrir la copia en Google Drive">Drive ✓</a>` : ''}</small>
           <button type="button" class="adj-borrar" data-borrar-adj="${a.id}" aria-label="Borrar ${esc(a.nombre)}">✕</button>
         </div>`).join('')}
       <div class="adj-soltar">${items.length ? 'Arrastrá más archivos acá' : 'Arrastrá archivos acá o tocá “+ Adjuntar”'} · PDF, JPG o PNG</div>
@@ -1979,7 +1979,8 @@ const carpetasDrive = new Map();
 async function carpeta(tok, nombre, padre) {
   const clave = `${padre || 'root'}/${nombre}`;
   if (carpetasDrive.has(clave)) return carpetasDrive.get(clave);
-  const q = `name='${nombre.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false and '${padre || 'root'}' in parents`;
+  // La carpeta principal se busca en todo el Drive: si la moviste a otra carpeta, la app la sigue usando ahí
+  const q = `name='${nombre.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false${padre ? ` and '${padre}' in parents` : ''}`;
   const l = await driveApi(tok, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&spaces=drive`);
   const id = l.files?.[0]?.id ?? (await driveApi(tok, 'https://www.googleapis.com/drive/v3/files?fields=id', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },

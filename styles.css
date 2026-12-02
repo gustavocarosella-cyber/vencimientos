@@ -419,3 +419,5 @@ mark { background: color-mix(in srgb, var(--ambar) 30%, transparent); color: inh
 .progreso span { display: block; height: 100%; width: 0; background: var(--verde); transition: width .3s ease; }
 #drive-resultado.exito { color: var(--verde); font-weight: 600; }
 #drive-resultado.error { color: var(--rojo); }
+a.en-drive { text-decoration: none; }
+a.en-drive:hover { text-decoration: underline; }

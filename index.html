@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=36">
+  <link rel="stylesheet" href="styles.css?v=37">
 </head>
 <body>
 
@@ -357,6 +357,7 @@
     <form method="dialog" id="form-drive">
       <h2>Pasar adjuntos a Google Drive</h2>
       <p class="ayuda-dlg">Se copian a tu Drive, en la carpeta “Vencimientos GLC”, con una subcarpeta por mes. Cada archivo queda con el nombre de la cuenta y si es factura o comprobante.</p>
+      <p class="ayuda-dlg">📁 <b>Ubicación:</b> la primera vez, “Vencimientos GLC” se crea en Mi unidad. Después podés moverla a donde quieras dentro de tu Drive (por ejemplo, adentro de “ADM - COMPROBANTES PAGOS Y FACTURAS”) y la app la va a seguir usando en ese lugar.</p>
       <p class="ayuda-dlg aviso-config" id="drive-falta-config" hidden>Falta conectar la app con Google (un paso de configuración que se hace una sola vez). Hasta entonces este botón no funciona.</p>
       <fieldset><legend>Meses</legend><div class="opciones-filtro" id="drive-meses"></div></fieldset>
       <label class="check"><input type="checkbox" name="borrar"> Después de pasarlos, borrarlos de la app para liberar espacio (quedan como enlace al archivo en Drive)</label>
@@ -393,6 +394,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=36"></script>
+  <script type="module" src="app.js?v=37"></script>
 </body>
 </html>
