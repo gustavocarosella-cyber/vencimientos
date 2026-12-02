@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '34'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '35'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -1938,7 +1938,7 @@ window.addEventListener('drop', (e) => e.preventDefault());
 
 // ---------------------------------------------------------------- pasar adjuntos a Google Drive
 // Client ID de Google (OAuth, tipo "Aplicación web"). Es público: solo identifica a la app ante Google.
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '471719964419-2iboq80m3qtqj1uj3jqou1ptt4qvbn2o.apps.googleusercontent.com';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'; // solo ve los archivos y carpetas que crea esta app
 const DRIVE_CARPETA = 'Vencimientos GLC';
 const dlgDrive = $('#dlg-drive');
