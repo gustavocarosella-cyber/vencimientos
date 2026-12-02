@@ -706,3 +706,34 @@ end $$;
 
 -- 13. Débitos automáticos: marca de "saldo verificado" por vencimiento (se tilda a mano en Mes)
 alter table public.vencimientos add column if not exists saldo_ok boolean not null default false;
+
+-- 14. Adjuntos (facturas y comprobantes): bucket privado "adjuntos" con carpeta por usuario
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('adjuntos', 'adjuntos', false, 10485760, array['application/pdf','image/jpeg','image/png'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit, allowed_mime_types = excluded.allowed_mime_types;
+drop policy if exists "adjuntos_ver_propios" on storage.objects;
+drop policy if exists "adjuntos_subir_propios" on storage.objects;
+drop policy if exists "adjuntos_borrar_propios" on storage.objects;
+create policy "adjuntos_ver_propios" on storage.objects for select to authenticated
+  using (bucket_id = 'adjuntos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "adjuntos_subir_propios" on storage.objects for insert to authenticated
+  with check (bucket_id = 'adjuntos' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "adjuntos_borrar_propios" on storage.objects for delete to authenticated
+  using (bucket_id = 'adjuntos' and (storage.foldername(name))[1] = auth.uid()::text);
+create table if not exists public.adjuntos (
+  id              uuid primary key default gen_random_uuid(),
+  user_id         uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  vencimiento_id  uuid not null references public.vencimientos(id) on delete cascade,
+  tipo            text not null check (tipo in ('factura','comprobante')),
+  nombre          text not null,
+  ruta            text not null unique,
+  mime            text not null,
+  tamano          bigint not null default 0,
+  creado_en       timestamptz not null default now()
+);
+create index if not exists adjuntos_venc_idx on public.adjuntos (vencimiento_id);
+alter table public.adjuntos enable row level security;
+drop policy if exists "adjuntos_propios" on public.adjuntos;
+create policy "adjuntos_propios" on public.adjuntos for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.adjuntos to authenticated;

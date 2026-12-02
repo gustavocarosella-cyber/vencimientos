@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=31">
+  <link rel="stylesheet" href="styles.css?v=32">
 </head>
 <body>
 
@@ -165,6 +165,7 @@
       </label>
       <label>Fecha de pago <input name="fecha_pago" type="date"></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
+      <div class="zona-adjuntos" id="adj-venc"></div>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
         <button class="btn primario" value="ok">Guardar</button>
@@ -261,6 +262,7 @@
       <label>Medio de pago <select name="medio_pago" data-lista="medios"></select></label>
       <label class="check"><input name="pagado" type="checkbox"> Ya está pagado</label>
       <label>Notas <input name="notas" autocomplete="off"></label>
+      <div class="zona-adjuntos" id="adj-suelto"></div>
       <div class="botones">
         <button class="btn primario" value="ok">Guardar</button>
         <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
@@ -287,6 +289,7 @@
         <div class="opciones-filtro">
           <label class="check"><input name="sin_exacto" type="checkbox"> Sin monto exacto cargado</label>
           <label class="check"><input name="sin_saldo" type="checkbox"> Débitos automáticos sin saldo verificado</label>
+          <label class="check"><input name="sin_comp" type="checkbox"> Pagados sin comprobante de pago</label>
         </div>
       </fieldset>
       <fieldset><legend>Día de vencimiento</legend>
@@ -374,6 +377,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=31"></script>
+  <script type="module" src="app.js?v=32"></script>
 </body>
 </html>

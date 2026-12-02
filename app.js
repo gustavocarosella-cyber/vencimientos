@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '31'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '32'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -251,6 +251,7 @@ $('#form-login').addEventListener('submit', async (e) => {
 async function entrar() {
   $('#vista-login').hidden = true;
   $('#vista-app').hidden = false;
+  estado.uid = (await sb.auth.getSession()).data.session?.user?.id;
   // Al abrir: generar el mes actual si falta y marcar débitos automáticos vencidos
   const r1 = await sb.rpc('generar_mes', { p_periodo: iso(primerDia(hoy())) });
   if (r1.error) fallo(r1.error, 'generar el mes');
@@ -259,13 +260,14 @@ async function entrar() {
   await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas()]);
   await cargarMes();
   refrescarSuscripcion();
+  recordarEspacio();
 }
 
 // ---------------------------------------------------------------- carga de datos
 async function cargarMes() {
   actualizarTitulo();
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes)')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes), adjuntos(id, tipo, nombre, ruta, mime, tamano)')
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -298,6 +300,8 @@ function claseVenc(v) {
 // Falta cargar el monto exacto: vencimientos de cuentas (pagados o no) cuyo monto sigue siendo estimado
 const faltaExacto = (v) => !!v.cuenta_id && !v.monto_exacto;
 // Débito automático pendiente cuyo saldo en la cuenta todavía no se verificó
+// Pagado a mano sin ningún comprobante de pago adjunto
+const faltaComprobante = (v) => v.estado === 'pagado' && !(v.adjuntos ?? []).some((a) => a.tipo === 'comprobante');
 const faltaSaldo = (v) => !!v.cuentas?.debito_automatico && !v.saldo_ok && (v.estado === 'pendiente' || v.estado === 'a_revisar');
 
 function itemVenc(v, flechas = '') {
@@ -313,6 +317,10 @@ function itemVenc(v, flechas = '') {
     : `<button type="button" class="chip alerta" data-saldo-ok="${v.id}" title="Tocá cuando verifiques que la cuenta tiene saldo">⚠ verificar saldo</button>`);
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
   if (!v.cuenta_id) chips.push('<span class="chip suelto">único</span>');
+  if (v.adjuntos?.length) {
+    const nf = v.adjuntos.filter((a) => a.tipo === 'factura').length, nc = v.adjuntos.length - nf;
+    chips.push(`<span class="chip clip" title="${[nf && `${nf} factura${nf > 1 ? 's' : ''}`, nc && `${nc} comprobante${nc > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}">📎 ${v.adjuntos.length}</span>`);
+  }
   const sub = [c.categoria, c.medio_pago, v.notas].filter(Boolean).join(' · ');
   const m = montoHTML(v.monto, v.monto_usd);
   const est = faltaExacto(v);
@@ -435,6 +443,7 @@ async function editarVenc(id) {
   f.fecha_pago.value = v.fecha_pago ?? '';
   f.notas.value = v.notas ?? '';
   $('#venc-saldo-fila').hidden = !v.cuentas?.debito_automatico;
+  renderAdjuntos($('#adj-venc'), v);
   f.saldo_ok.checked = !!v.saldo_ok;
   f.querySelector(`[name=monto_tipo][value=${v.monto_exacto ? 'exacto' : 'estimado'}]`).checked = true;
   setTimeout(() => { f.monto.focus(); f.monto.select(); }, 50);
@@ -442,6 +451,7 @@ async function editarVenc(id) {
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
     if (!confirm(`¿Quitar "${v.cuentas?.nombre}" de este mes?\n(La cuenta sigue activa para los próximos meses.)`)) return;
+    await borrarArchivosDe({ vencId: id });
     const { error } = await sb.from('vencimientos').delete().eq('id', id);
     if (error) return fallo(error, 'quitar');
     return cargarMes();
@@ -488,10 +498,12 @@ async function editarSuelto(v) {
   } else {
     f.fecha_vencimiento.value = enEsteMes ? hoyIso : iso(estado.periodo);
   }
+  renderAdjuntos($('#adj-suelto'), v);
   setTimeout(() => f.nombre.focus(), 50);
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
     if (!confirm(`¿Eliminar el pago único "${v.nombre}"?`)) return;
+    await borrarArchivosDe({ vencId: v.id });
     const { error } = await sb.from('vencimientos').delete().eq('id', v.id);
     if (error) return fallo(error, 'eliminar');
     return cargarMes();
@@ -677,6 +689,7 @@ async function editarCuenta(c) {
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
     if (!confirm(`¿Eliminar "${c.nombre}" y TODO su historial de vencimientos?\n\nSi solo dejaste de pagarla, mejor destildá "Activa".`)) return;
+    await borrarArchivosDe({ cuentaId: c.id });
     const { error } = await sb.from('cuentas').delete().eq('id', c.id);
     if (error) return fallo(error, 'eliminar');
     await Promise.all([cargarCuentas(), cargarMes()]);
@@ -1067,6 +1080,7 @@ function abrirMenu() {
     <button class="opcion" role="menuitem" data-menu-lista="categorias"><span class="marca">▤</span>Categorías…</button>
     <button class="opcion" role="menuitem" data-menu-lista="medios"><span class="marca">▤</span>Medios de pago…</button>
     <button class="opcion" role="menuitem" data-menu-avisos><span class="marca">🔔</span>Avisos…</button>
+    ${htmlEspacio()}
     <div class="sub-sec">Tema</div>
     ${[['auto', 'Automático (como el sistema)'], ['claro', '☀️ Claro'], ['oscuro', '🌙 Oscuro']].map(([k, t]) => {
       const sel = leerPref('tema', 'auto') === k;
@@ -1274,9 +1288,9 @@ $('#lista-items').addEventListener('change', async (e) => {
 });
 
 // ---------------------------------------------------------------- filtros (Mes y Cuentas)
-const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null, sinExacto: false, sinSaldo: false, vence: 'todos' });
+const filtroVacio = () => ({ medios: [], categorias: [], desde: null, hasta: null, sinExacto: false, sinSaldo: false, sinComp: false, vence: 'todos' });
 estado.filtros = { mes: filtroVacio(), cuentas: filtroVacio() };
-const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0) + (f.sinExacto ? 1 : 0) + (f.sinSaldo ? 1 : 0) + (f.vence && f.vence !== 'todos' ? 1 : 0); };
+const cantidadFiltros = (lista) => { const f = estado.filtros[lista]; return (f.medios.length ? 1 : 0) + (f.categorias.length ? 1 : 0) + (f.desde || f.hasta ? 1 : 0) + (f.sinExacto ? 1 : 0) + (f.sinSaldo ? 1 : 0) + (f.sinComp ? 1 : 0) + (f.vence && f.vence !== 'todos' ? 1 : 0); };
 
 function datosFiltro(x) {
   if (x.fecha_vencimiento) return {  // vencimiento
@@ -1284,11 +1298,12 @@ function datosFiltro(x) {
   return { medio: x.medio_pago ?? '', cat: x.categoria ?? '', dia: x.dia_vencimiento }; // cuenta
 }
 function filtrar(lista, arr, f = estado.filtros[lista]) {
-  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta && !f.sinExacto && !f.sinSaldo && (f.vence ?? 'todos') === 'todos') return arr;
+  if (!f.medios.length && !f.categorias.length && !f.desde && !f.hasta && !f.sinExacto && !f.sinSaldo && !f.sinComp && (f.vence ?? 'todos') === 'todos') return arr;
   return arr.filter((x) => {
     if (x.fecha_vencimiento) {
       if (f.sinExacto && !faltaExacto(x)) return false;
       if (f.sinSaldo && !faltaSaldo(x)) return false;
+      if (f.sinComp && !faltaComprobante(x)) return false;
       if (f.vence === 'vencidos' && claseVenc(x) !== 'vencido') return false;
       if (f.vence === 'proximos' && !['vencido', 'proximo'].includes(claseVenc(x))) return false;
     }
@@ -1335,6 +1350,7 @@ function describirFiltro(lista) {
   if (f.desde || f.hasta) partes.push(textoDias(f));
   if (f.sinExacto) partes.push('Sin monto exacto');
   if (f.sinSaldo) partes.push('Débitos sin saldo verificado');
+  if (f.sinComp) partes.push('Pagados sin comprobante');
   if (f.vence && f.vence !== 'todos') partes.push(TEXTO_VENCE[f.vence]);
   return partes.length ? `Filtro: ${partes.join(' · ')}` : '';
 }
@@ -1348,6 +1364,7 @@ function renderFiltrosActivos(lista) {
   if (f.desde || f.hasta) chips.push(chip('dias', textoDias(f)));
   if (f.sinExacto) chips.push(chip('sinExacto', 'Sin monto exacto'));
   if (f.sinSaldo) chips.push(chip('sinSaldo', 'Débitos sin saldo verificado'));
+  if (f.sinComp) chips.push(chip('sinComp', 'Pagados sin comprobante'));
   if (f.vence && f.vence !== 'todos') chips.push(chip('vence', TEXTO_VENCE[f.vence]));
   cont.innerHTML = chips.join('') + (chips.length > 1 ? `<button type="button" class="limpiar" data-quitar="todo" data-lista="${lista}">Quitar filtros</button>` : '');
   cont.hidden = !chips.length;
@@ -1363,6 +1380,7 @@ document.addEventListener('click', (e) => {
     else if (q.dataset.quitar === 'dias') { f.desde = null; f.hasta = null; }
     else if (q.dataset.quitar === 'sinExacto') f.sinExacto = false;
     else if (q.dataset.quitar === 'sinSaldo') f.sinSaldo = false;
+    else if (q.dataset.quitar === 'sinComp') f.sinComp = false;
     else if (q.dataset.quitar === 'vence') f.vence = 'todos';
     else f[q.dataset.quitar] = [];
     return renderDe(lista)();
@@ -1382,6 +1400,7 @@ async function abrirFiltro(lista) {
   $('#filtro-exacto').hidden = $('#filtro-vence').hidden = lista !== 'mes';
   form.sin_exacto.checked = !!f.sinExacto;
   form.sin_saldo.checked = !!f.sinSaldo;
+  form.sin_comp.checked = !!f.sinComp;
   form.querySelector(`[name=vence][value=${f.vence || 'todos'}]`).checked = true;
   const r = await abrirDialogo(dlg);
   if (r === 'limpiar') estado.filtros[lista] = filtroVacio();
@@ -1391,6 +1410,7 @@ async function abrirFiltro(lista) {
     if (desde && hasta && desde > hasta) [desde, hasta] = [hasta, desde];
     estado.filtros[lista] = { medios: marcados('medios'), categorias: marcados('categorias'), desde, hasta,
       sinExacto: lista === 'mes' && form.sin_exacto.checked, sinSaldo: lista === 'mes' && form.sin_saldo.checked,
+      sinComp: lista === 'mes' && form.sin_comp.checked,
       vence: lista === 'mes' ? form.vence.value : 'todos' };
   } else return;
   renderDe(lista)();
@@ -1702,6 +1722,179 @@ $('#avisos-revisar').addEventListener('click', (e) => conEspera(e.currentTarget,
     ? `Se enviaron ${r.avisos} aviso${r.avisos === 1 ? '' : 's'}${r.dispositivos ? '' : ' (pero ningún dispositivo los recibe todavía)'}: ${r.titulos.join(' · ')}`
     : 'Hoy no hay nada para avisar.';
 }));
+
+// ---------------------------------------------------------------- adjuntos (facturas y comprobantes)
+const ADJ_LIMITE = 1024 ** 3;              // 1 GB del plan gratuito de Supabase (incluye todo el almacenamiento)
+const ADJ_MAX_ARCHIVO = 10 * 1024 ** 2;    // 10 MB por archivo
+const ADJ_TIPOS = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+const ADJ_ACEPTA = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
+const ADJ_TITULO = { factura: 'Facturas', comprobante: 'Comprobantes de pago' };
+estado.espacioAdj = 0;
+
+const tamTexto = (b) => b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB`;
+const pctEspacio = () => Math.round((estado.espacioAdj / ADJ_LIMITE) * 100);
+function mimeDe(file) {
+  if (ADJ_TIPOS[file.type]) return file.type;
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  return { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png' }[ext] || null;
+}
+const nombreLimpio = (n) => n.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w.-]+/g, '_').slice(-80);
+
+// Fotos: se achican antes de subir (lado mayor 2000 px, JPEG 82%). Si no gana espacio, queda la original.
+async function achicar(file, mime) {
+  if (!mime.startsWith('image/') || file.size < 400 * 1024) return { blob: file, mime, nombre: file.name };
+  try {
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+    if (!blob || blob.size >= file.size) return { blob: file, mime, nombre: file.name };
+    return { blob, mime: 'image/jpeg', nombre: file.name.replace(/\.(png|jpe?g)$/i, '') + '.jpg' };
+  } catch { return { blob: file, mime, nombre: file.name }; }
+}
+
+async function calcularEspacio() {
+  const { data } = await sb.from('adjuntos').select('tamano');
+  estado.espacioAdj = (data ?? []).reduce((a, x) => a + Number(x.tamano || 0), 0);
+}
+function avisoEspacio() {
+  const p = pctEspacio();
+  if (p < 80) return '';
+  return p >= 95
+    ? `El espacio para adjuntos está casi lleno (${p}%). Pasá a Google Drive los adjuntos de meses viejos y borralos de la app para liberar lugar.`
+    : `El espacio para adjuntos va por el ${p}%. Es buen momento para pasar a Google Drive los adjuntos de meses viejos y borrarlos de la app.`;
+}
+function htmlEspacio() {
+  const p = pctEspacio();
+  return `<div class="espacio ${p >= 95 ? 'lleno' : p >= 80 ? 'alto' : ''}">
+    <div class="espacio-txt">📎 Adjuntos: ${tamTexto(estado.espacioAdj)} de 1 GB (${p}%)</div>
+    <div class="espacio-barra"><span style="width:${Math.min(100, Math.max(p, estado.espacioAdj ? 1 : 0))}%"></span></div>
+    ${avisoEspacio() ? `<div class="espacio-aviso">${avisoEspacio()}</div>` : ''}</div>`;
+}
+// Recordatorio al entrar (una vez por día) cuando el espacio pasa el 80%
+async function recordarEspacio() {
+  await calcularEspacio();
+  const hoyTxt = iso(hoy());
+  if (pctEspacio() >= 80 && leerPref('aviso-espacio', '') !== hoyTxt) {
+    guardarPref('aviso-espacio', hoyTxt);
+    toast(`Adjuntos al ${pctEspacio()}%: conviene pasar los viejos a Google Drive`);
+  }
+}
+
+// Dibuja las dos zonas (facturas / comprobantes) dentro del diálogo
+function renderAdjuntos(cont, v) {
+  if (!v) { cont.innerHTML = '<p class="ayuda-dlg">Guardá el pago para poder adjuntarle facturas y comprobantes.</p>'; return; }
+  cont.dataset.venc = v.id;
+  const lista = v.adjuntos ?? [];
+  const bloque = (tipo) => {
+    const items = lista.filter((a) => a.tipo === tipo);
+    return `<div class="adj-bloque" data-tipo="${tipo}">
+      <div class="adj-cab"><span>${ADJ_TITULO[tipo]}${items.length ? ` (${items.length})` : ''}</span>
+        <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple accept="${ADJ_ACEPTA}" data-subir="${tipo}" hidden></label></div>
+      ${items.map((a) => `<div class="adj-item">
+          <button type="button" class="adj-ver" data-ver-adj="${a.id}" title="Ver">${a.mime === 'application/pdf' ? '📄' : '🖼️'} <span>${esc(a.nombre)}</span></button>
+          <small>${tamTexto(a.tamano)}</small>
+          <button type="button" class="adj-borrar" data-borrar-adj="${a.id}" aria-label="Borrar ${esc(a.nombre)}">✕</button>
+        </div>`).join('')}
+      <div class="adj-soltar">${items.length ? 'Arrastrá más archivos acá' : 'Arrastrá archivos acá o tocá “+ Adjuntar”'} · PDF, JPG o PNG</div>
+    </div>`;
+  };
+  cont.innerHTML = bloque('factura') + bloque('comprobante') + (avisoEspacio() ? `<p class="espacio-aviso">${avisoEspacio()}</p>` : '');
+}
+const vencDeZona = (cont) => estado.vencimientos.find((x) => x.id === cont.dataset.venc);
+
+async function subirAdjuntos(cont, tipo, archivos) {
+  const v = vencDeZona(cont);
+  if (!v || !archivos.length) return;
+  let ok = 0;
+  for (const file of archivos) {
+    const mime = mimeDe(file);
+    if (!mime) { toast(`"${file.name}": solo se aceptan PDF, JPG o PNG`); continue; }
+    cont.querySelector(`[data-tipo="${tipo}"] .adj-soltar`).textContent = `Subiendo ${file.name}…`;
+    const a = await achicar(file, mime);
+    if (a.blob.size > ADJ_MAX_ARCHIVO) { toast(`"${file.name}" pesa ${tamTexto(a.blob.size)}: el máximo es 10 MB`); continue; }
+    if (estado.espacioAdj + a.blob.size > ADJ_LIMITE) { toast('No hay más espacio para adjuntos: pasá los viejos a Google Drive y borralos de la app'); break; }
+    const ruta = `${estado.uid}/${v.id}/${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}-${nombreLimpio(a.nombre)}`;
+    const up = await sb.storage.from('adjuntos').upload(ruta, a.blob, { contentType: a.mime, upsert: false });
+    if (up.error) { fallo(up.error, `subir "${file.name}"`); continue; }
+    const fila = { vencimiento_id: v.id, tipo, nombre: a.nombre, ruta, mime: a.mime, tamano: a.blob.size };
+    const ins = await sb.from('adjuntos').insert(fila).select('id, tipo, nombre, ruta, mime, tamano').single();
+    if (ins.error) { await sb.storage.from('adjuntos').remove([ruta]); fallo(ins.error, `guardar "${file.name}"`); continue; }
+    (v.adjuntos ??= []).push(ins.data);
+    estado.espacioAdj += a.blob.size;
+    ok++;
+  }
+  renderAdjuntos(cont, v);
+  renderMes();
+  if (ok) toast(ok === 1 ? 'Archivo adjuntado' : `${ok} archivos adjuntados`);
+}
+
+async function verAdjunto(cont, id) {
+  const v = vencDeZona(cont), a = v?.adjuntos?.find((x) => x.id === id);
+  if (!a) return;
+  const w = window.open('', '_blank');   // se abre ya (si no, el navegador lo bloquea) y después se carga
+  const { data, error } = await sb.storage.from('adjuntos').createSignedUrl(a.ruta, 600);
+  if (error) { w?.close(); return fallo(error, 'abrir el archivo'); }
+  if (w) w.location.href = data.signedUrl; else location.href = data.signedUrl;
+}
+
+async function borrarAdjunto(cont, id) {
+  const v = vencDeZona(cont), a = v?.adjuntos?.find((x) => x.id === id);
+  if (!a || !confirm(`¿Borrar "${a.nombre}"?\nNo se puede deshacer.`)) return;
+  const r1 = await sb.storage.from('adjuntos').remove([a.ruta]);
+  if (r1.error) return fallo(r1.error, 'borrar el archivo');
+  const r2 = await sb.from('adjuntos').delete().eq('id', a.id);
+  if (r2.error) return fallo(r2.error, 'borrar el archivo');
+  v.adjuntos = v.adjuntos.filter((x) => x.id !== id);
+  estado.espacioAdj = Math.max(0, estado.espacioAdj - Number(a.tamano || 0));
+  renderAdjuntos(cont, v);
+  renderMes();
+  toast('Archivo borrado');
+}
+
+// Antes de borrar vencimientos (o una cuenta entera): se borran sus archivos para que no queden huérfanos
+async function borrarArchivosDe({ vencId, cuentaId }) {
+  let q = sb.from('adjuntos').select('ruta, tamano, vencimientos!inner(cuenta_id)');
+  q = vencId ? q.eq('vencimiento_id', vencId) : q.eq('vencimientos.cuenta_id', cuentaId);
+  const { data } = await q;
+  if (!data?.length) return;
+  await sb.storage.from('adjuntos').remove(data.map((x) => x.ruta));
+  estado.espacioAdj = Math.max(0, estado.espacioAdj - data.reduce((s, x) => s + Number(x.tamano || 0), 0));
+}
+
+document.querySelectorAll('.zona-adjuntos').forEach((cont) => {
+  cont.addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-subir]');
+    if (inp) { subirAdjuntos(cont, inp.dataset.subir, [...inp.files]); inp.value = ''; }
+  });
+  cont.addEventListener('click', (e) => {
+    const ver = e.target.closest('[data-ver-adj]');
+    if (ver) return verAdjunto(cont, ver.dataset.verAdj);
+    const bo = e.target.closest('[data-borrar-adj]');
+    if (bo) return borrarAdjunto(cont, bo.dataset.borrarAdj);
+  });
+  cont.addEventListener('dragover', (e) => {
+    const b = e.target.closest('.adj-bloque');
+    if (!b) return;
+    e.preventDefault();
+    cont.querySelectorAll('.adj-bloque').forEach((x) => x.classList.toggle('encima', x === b));
+  });
+  cont.addEventListener('dragleave', (e) => { if (!cont.contains(e.relatedTarget)) cont.querySelectorAll('.adj-bloque').forEach((x) => x.classList.remove('encima')); });
+  cont.addEventListener('drop', (e) => {
+    const b = e.target.closest('.adj-bloque');
+    cont.querySelectorAll('.adj-bloque').forEach((x) => x.classList.remove('encima'));
+    if (!b) return;
+    e.preventDefault();
+    subirAdjuntos(cont, b.dataset.tipo, [...e.dataTransfer.files]);
+  });
+});
+// Soltar un archivo fuera de las zonas no debe abrirlo en el navegador (y salir de la app)
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');
