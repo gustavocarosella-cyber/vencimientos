@@ -641,7 +641,7 @@ grant  execute on function public.generar_mes_para(uuid, date), public.actualiza
 
 -- 11b. Reloj de avisos: cada hora (minuto 5) llama a la Edge Function "avisos",
 --      que decide a quién le toca según la hora elegida en sus preferencias.
-create extension if not exists pg_net;
+create extension if not exists pg_net with schema extensions;  -- fuera de public (pedido por la revisión de seguridad)
 create extension if not exists pg_cron;
 select cron.unschedule('avisos-vencimientos') where exists (select 1 from cron.job where jobname = 'avisos-vencimientos');
 select cron.schedule('avisos-vencimientos', '5 * * * *', $$
