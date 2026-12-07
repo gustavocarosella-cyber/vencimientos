@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '40'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '41'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -268,7 +268,7 @@ async function entrar() {
 async function cargarMes() {
   actualizarTitulo();
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes), adjuntos(id, tipo, nombre, ruta, mime, tamano, url)')
+    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes, cuotas), adjuntos(id, tipo, nombre, ruta, mime, tamano, url)')
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -318,6 +318,7 @@ function itemVenc(v, flechas = '') {
     : `<button type="button" class="chip alerta" data-saldo-ok="${v.id}" title="Tocá cuando verifiques que la cuenta tiene saldo">⚠ verificar saldo</button>`);
   if (clase === 'vencido') chips.push('<span class="chip rojo">vencido</span>');
   if (!v.cuenta_id) chips.push('<span class="chip suelto">único</span>');
+  if (v.cuota_numero) chips.push(`<span class="chip frec" title="Compra en cuotas">cuota ${v.cuota_numero}/${v.cuentas?.cuotas ?? '?'}</span>`);
   if (v.adjuntos?.length) {
     const nf = v.adjuntos.filter((a) => a.tipo === 'factura').length, nc = v.adjuntos.length - nf;
     chips.push(`<span class="chip clip" title="${[nf && `${nf} factura${nf > 1 ? 's' : ''}`, nc && `${nc} comprobante${nc > 1 ? 's' : ''}`].filter(Boolean).join(' · ')}">📎 ${v.adjuntos.length}</span>`);
@@ -422,14 +423,59 @@ async function marcarSaldoOk(id) {
   toast('Saldo verificado');
 }
 
+// ---- Saldo al pagar: el medio de pago puede estar vinculado a una cuenta de Liquidez
+// (Configuración → Medios de pago). Al pagar se ofrece descontar el monto de ahí; el trigger de la
+// base lo descuenta y lo devuelve solo si después se vuelve a "pendiente", se cambia el monto o se borra.
+const medioDe = (v) => v.cuentas?.medio_pago ?? v.medio_pago ?? '';
+const saldoVinculadoDe = (medio) => estado.medios.find((m) => m.nombre === medio && m.saldo_id)?.saldo_id ?? '';
+const importeEn = (v, s) => Number((s?.moneda === 'USD' ? v.monto_usd : v.monto) || 0);
+const dineroDe = (s, n) => (s?.moneda === 'USD' ? fmtUSD(n) : pesos.format(n));
+function opcionesSaldo(elegido) {
+  return '<option value="">No descontar</option>' + estado.saldos.map((s) =>
+    `<option value="${s.id}" ${s.id === elegido ? 'selected' : ''}>${esc(s.nombre)} · ${dineroDe(s, Number(s.saldo))}</option>`).join('');
+}
+// Diálogo previo al pago (solo si el medio está vinculado). Devuelve el id elegido ('' = no
+// descontar) o undefined si se canceló.
+async function pedirSaldoAlPagar(v, vinculado) {
+  const f = $('#form-pagar');
+  $('#pagar-titulo').textContent = `Pagar ${v.cuentas?.nombre ?? v.nombre ?? ''}`;
+  $('#pagar-monto').innerHTML = montoHTML(v.monto, v.monto_usd).html + (faltaExacto(v) ? ' <span class="etq-estimado" style="display:inline-block">≈ estimado</span>' : '');
+  f.saldo.innerHTML = opcionesSaldo(vinculado);
+  const ayuda = () => {
+    const s = estado.saldos.find((x) => x.id === f.saldo.value);
+    $('#pagar-ayuda').textContent = s ? `${s.nombre} queda con ${dineroDe(s, Number(s.saldo) - importeEn(v, s))}.` : 'La liquidez no se toca.';
+  };
+  f.saldo.onchange = ayuda; ayuda();
+  const r = await abrirDialogo($('#dlg-pagar'));
+  return r === 'ok' ? f.saldo.value : undefined;
+}
+
 async function alternarPago(id) {
   const v = estado.vencimientos.find((x) => x.id === id);
   const hecho = v.estado === 'pagado' || v.estado === 'debitado';
-  const cambios = hecho ? { estado: 'pendiente', fecha_pago: null } : { estado: 'pagado', fecha_pago: iso(hoy()) };
+  const antes = { sid: v.saldo_descontado_id, monto: v.monto_descontado };
+  let elegido = '';
+  if (!hecho) {
+    const vinc = saldoVinculadoDe(medioDe(v));
+    if (vinc && estado.saldos.some((s) => s.id === vinc)) {
+      elegido = await pedirSaldoAlPagar(v, vinc);
+      if (elegido === undefined) return;   // canceló
+    }
+  }
+  const cambios = hecho ? { estado: 'pendiente', fecha_pago: null }
+    : { estado: 'pagado', fecha_pago: iso(hoy()), saldo_descontado_id: elegido || null };
   Object.assign(v, cambios); renderMes();                 // respuesta inmediata
-  const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
+  const { data, error } = await sb.from('vencimientos').update(cambios).eq('id', id).select('saldo_descontado_id, monto_descontado').single();
   if (error) { fallo(error); return cargarMes(); }
-  if (!hecho) toast(`${v.cuentas?.nombre ?? v.nombre ?? 'Vencimiento'}: pagado${faltaExacto(v) ? ' · el monto sigue como estimado' : ''}`);
+  Object.assign(v, data);
+  const nombre = v.cuentas?.nombre ?? v.nombre ?? 'Vencimiento';
+  if (elegido || antes.sid) { await cargarSaldos(); renderMes(); }
+  const s = (sid) => estado.saldos.find((x) => x.id === sid);
+  if (!hecho) {
+    toast(`${nombre}: pagado${data?.monto_descontado != null ? ` · se descontaron ${dineroDe(s(data.saldo_descontado_id), Number(data.monto_descontado))} de ${s(data.saldo_descontado_id)?.nombre ?? 'la cuenta'}` : ''}${faltaExacto(v) ? ' · el monto sigue como estimado' : ''}`);
+  } else if (antes.sid && antes.monto != null) {
+    toast(`${nombre}: pendiente · se devolvieron ${dineroDe(s(antes.sid), Number(antes.monto))} a ${s(antes.sid)?.nombre ?? 'la cuenta'}`);
+  }
 }
 
 async function editarVenc(id) {
@@ -444,6 +490,10 @@ async function editarVenc(id) {
   f.fecha_pago.value = v.fecha_pago ?? '';
   f.notas.value = v.notas ?? '';
   $('#venc-saldo-fila').hidden = !v.cuentas?.debito_automatico;
+  const yaPago = v.estado === 'pagado' || v.estado === 'debitado';
+  f.saldo_descontado.innerHTML = opcionesSaldo(yaPago ? (v.saldo_descontado_id ?? '') : saldoVinculadoDe(medioDe(v)));
+  const verDescontar = () => { $('#venc-descontar-fila').hidden = !['pagado', 'debitado'].includes(f.estado.value); };
+  f.estado.onchange = verDescontar; verDescontar();
   renderAdjuntos($('#adj-venc'), v);
   f.saldo_ok.checked = !!v.saldo_ok;
   f.querySelector(`[name=monto_tipo][value=${v.monto_exacto ? 'exacto' : 'estimado'}]`).checked = true;
@@ -467,12 +517,13 @@ async function editarVenc(id) {
     notas: f.notas.value.trim() || null,
     monto_exacto: f.monto_tipo.value === 'exacto',
     saldo_ok: f.saldo_ok.checked,
+    saldo_descontado_id: f.saldo_descontado.value || null,
   };
   if ((cambios.estado === 'pagado' || cambios.estado === 'debitado') && !cambios.fecha_pago) cambios.fecha_pago = iso(hoy());
   if (cambios.estado === 'pendiente' || cambios.estado === 'a_revisar') cambios.fecha_pago = null;
   const { error } = await sb.from('vencimientos').update(cambios).eq('id', id);
   if (error) return fallo(error);
-  await cargarMes();
+  await Promise.all([cargarMes(), cargarSaldos()]);
 }
 
 // Al escribir un monto, pasa a "Exacto" (si es un estimado nuevo, se vuelve a elegir "Estimado")
@@ -500,6 +551,13 @@ async function editarSuelto(v) {
     f.fecha_vencimiento.value = enEsteMes ? hoyIso : iso(estado.periodo);
   }
   renderAdjuntos($('#adj-suelto'), v);
+  // Descontado de: lo ya descontado si estaba pagado; si no, la cuenta vinculada al medio elegido
+  const yaPago = v && (v.estado === 'pagado' || v.estado === 'debitado');
+  const llenarDescontar = () => { f.saldo_descontado.innerHTML = opcionesSaldo(yaPago ? (v.saldo_descontado_id ?? '') : saldoVinculadoDe(f.medio_pago.value)); };
+  const verDescontar = () => { $('#suelto-descontar-fila').hidden = !f.pagado.checked; };
+  llenarDescontar(); verDescontar();
+  f.pagado.onchange = verDescontar;
+  f.medio_pago.onchange = (e) => { if (!yaPago && e.target.value !== '__nuevo__') llenarDescontar(); };
   setTimeout(() => f.nombre.focus(), 50);
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
@@ -524,6 +582,7 @@ async function editarSuelto(v) {
     notas: f.notas.value.trim() || null,
     estado: pagado ? (v?.estado === 'debitado' ? 'debitado' : 'pagado') : 'pendiente',
     fecha_pago: pagado ? (v?.fecha_pago || hoyIso) : null,
+    saldo_descontado_id: pagado ? (f.saldo_descontado.value || null) : null,
   };
   const { error } = v
     ? await sb.from('vencimientos').update(datos).eq('id', v.id)
@@ -531,7 +590,7 @@ async function editarSuelto(v) {
   if (error) return fallo(error);
   if (datos.periodo !== iso(estado.periodo)) toast(`Guardado en ${MESES[Number(fecha.slice(5, 7)) - 1]} ${fecha.slice(0, 4)}`);
   else toast(v ? 'Pago único actualizado' : 'Pago único agregado');
-  await cargarMes();
+  await Promise.all([cargarMes(), cargarSaldos()]);
 }
 $('#btn-pago-suelto').addEventListener('click', () => editarSuelto(null));
 
@@ -601,6 +660,11 @@ function mesesDe(frecuencia, mesInicio) {
   return Array.from({ length: 12 / paso }, (_, k) => ((ini - 1 + k * paso) % 12) + 1).sort((a, b) => a - b);
 }
 function textoFrecuencia(c) {
+  if (c.cuotas && c.cuota_desde) {
+    const d = deISO(c.cuota_desde), fin = sumarMeses(d, c.cuotas - 1);
+    const mm = (x) => `${MES_CORTO[x.getMonth()]} ${String(x.getFullYear()).slice(2)}`;
+    return `${c.cuotas} cuota${c.cuotas === 1 ? '' : 's'} · ${mm(d)} a ${mm(fin)}`;
+  }
   const f = c.frecuencia || 'mensual';
   if (f === 'mensual') return '';
   if (f === 'anual') return `anual · ${MES_CORTO[(c.mes_inicio || 1) - 1]}`;
@@ -669,6 +733,22 @@ function mostrarMesInicio() {
     `Vence en: ${mesesDe(frec, Number(f.mes_inicio.value)).map((m) => MESES[m - 1]).join(', ')}.`;
 }
 $('#form-cuenta').frecuencia.addEventListener('change', mostrarMesInicio);
+// Cuotas: siempre mensuales; se muestra de qué mes a qué mes van y cuál cae en el mes actual
+function mostrarCuotas() {
+  const f = $('#form-cuenta'), on = f.en_cuotas.checked;
+  $('#bloque-cuotas').hidden = !on;
+  f.cuotas.required = f.cuota_desde.required = on;
+  f.frecuencia.disabled = on;
+  if (on) { f.frecuencia.value = 'mensual'; mostrarMesInicio(); }
+  const n = Number(f.cuotas.value), desde = f.cuota_desde.value;
+  if (!on || !n || !desde) { $('#cuotas-ayuda').textContent = on ? 'Indicá cuántas cuotas son y en qué mes vence la primera.' : ''; return; }
+  const d = deISO(desde + '-01'), fin = sumarMeses(d, n - 1), hoyMes = primerDia(hoy());
+  const actual = (hoyMes.getFullYear() - d.getFullYear()) * 12 + hoyMes.getMonth() - d.getMonth() + 1;
+  $('#cuotas-ayuda').textContent = `De ${MESES[d.getMonth()]} ${d.getFullYear()} a ${MESES[fin.getMonth()]} ${fin.getFullYear()}. `
+    + (actual < 1 ? 'Todavía no empezó.' : actual > n ? 'Ya terminó: la cuenta queda inactiva.' : `Este mes es la cuota ${actual} de ${n}.`)
+    + ' Después de la última, la cuenta se desactiva sola.';
+}
+['en_cuotas', 'cuotas', 'cuota_desde'].forEach((n) => $('#form-cuenta')[n].addEventListener('input', mostrarCuotas));
 $('#form-cuenta').mes_inicio.addEventListener('change', mostrarMesInicio);
 
 async function editarCuenta(c) {
@@ -680,6 +760,10 @@ async function editarCuenta(c) {
   f.frecuencia.value = c?.frecuencia || 'mensual';
   f.mes_inicio.value = String(c?.mes_inicio || estado.periodo.getMonth() + 1);
   mostrarMesInicio();
+  f.en_cuotas.checked = !!c?.cuotas;
+  f.cuotas.value = c?.cuotas ?? '';
+  f.cuota_desde.value = c?.cuota_desde ? c.cuota_desde.slice(0, 7) : iso(primerDia(hoy())).slice(0, 7);
+  mostrarCuotas();
   llenarSelect(f.medio_pago, 'medios', c?.medio_pago ?? '');
   if (c) {
     f.nombre.value = c.nombre;
@@ -704,8 +788,10 @@ async function editarCuenta(c) {
     monto_estimado: parseMonto(f.monto_estimado.value),
     monto_estimado_usd: parseMonto(f.monto_estimado_usd.value),
     medio_pago: f.medio_pago.value || null,
-    frecuencia: f.frecuencia.value,
-    mes_inicio: f.frecuencia.value === 'mensual' ? null : Number(f.mes_inicio.value),
+    frecuencia: f.en_cuotas.checked ? 'mensual' : f.frecuencia.value,
+    mes_inicio: f.en_cuotas.checked || f.frecuencia.value === 'mensual' ? null : Number(f.mes_inicio.value),
+    cuotas: f.en_cuotas.checked ? Number(f.cuotas.value) : null,
+    cuota_desde: f.en_cuotas.checked ? `${f.cuota_desde.value}-01` : null,
     debito_automatico: f.debito_automatico.checked,
     alias_email: f.alias_email.value.trim() || null,
     notas: f.notas.value.trim() || null,
@@ -730,16 +816,20 @@ async function editarCuenta(c) {
   }
   // Si cambió la frecuencia, se quitan los pendientes automáticos que ya no corresponden (de este mes en adelante)
   let quitados = 0;
-  if (c && (c.frecuencia !== datos.frecuencia || (c.mes_inicio ?? null) !== datos.mes_inicio)) {
+  if (c && (c.frecuencia !== datos.frecuencia || (c.mes_inicio ?? null) !== datos.mes_inicio
+    || (c.cuotas ?? null) !== datos.cuotas || (c.cuota_desde ?? null) !== datos.cuota_desde)) {
     const r2 = await sb.rpc('ajustar_frecuencia', { p_cuenta: c.id });
     quitados = r2.data || 0;
   }
   // Una cuenta nueva (o reactivada) se suma al mes en curso, si le toca
   await sb.rpc('generar_mes', { p_periodo: iso(primerDia(hoy())) });
   await sb.rpc('actualizar_debitos');
-  const tocaHoy = mesesDe(datos.frecuencia, datos.mes_inicio).includes(hoy().getMonth() + 1);
+  const cuotaHoy = datos.cuotas ? (() => { const d = deISO(datos.cuota_desde), h = primerDia(hoy());
+    const k = (h.getFullYear() - d.getFullYear()) * 12 + h.getMonth() - d.getMonth(); return k >= 0 && k < datos.cuotas; })() : true;
+  const tocaHoy = cuotaHoy && mesesDe(datos.frecuencia, datos.mes_inicio).includes(hoy().getMonth() + 1);
   toast(c ? `Cuenta actualizada${quitados === 1 ? ' · se quitó 1 vencimiento que ya no corresponde' : quitados > 1 ? ` · se quitaron ${quitados} vencimientos que ya no corresponden` : ''}`
     : tocaHoy ? 'Cuenta creada y agregada a este mes'
+    : datos.cuotas ? `Cuenta creada · ${textoFrecuencia(datos)}`
     : `Cuenta creada · vence en ${mesesDe(datos.frecuencia, datos.mes_inicio).map((m) => MESES[m - 1]).join(', ')}`);
   await Promise.all([cargarCuentas(), cargarMes()]);
 }

@@ -745,3 +745,188 @@ alter table public.adjuntos drop constraint if exists adjuntos_ruta_o_url;
 alter table public.adjuntos add constraint adjuntos_ruta_o_url check (ruta is not null or url is not null);
 alter table public.adjuntos drop constraint if exists adjuntos_url_http;
 alter table public.adjuntos add constraint adjuntos_url_http check (url is null or url ~* '^https?://');
+
+-- 16. Cuotas y saldo descontado al pagar (v41)
+-- Cuotas: una cuenta con "cuotas" genera su vencimiento solo desde cuota_desde (primer mes) y
+-- durante esa cantidad de meses; cada vencimiento sabe qué número de cuota es. Al pasar la última,
+-- la cuenta se desactiva sola.
+alter table public.cuentas add column if not exists cuotas smallint check (cuotas is null or cuotas between 1 and 120);
+alter table public.cuentas add column if not exists cuota_desde date;
+alter table public.vencimientos add column if not exists cuota_numero smallint;
+
+-- Saldo descontado: al pagar (o debitarse) se puede descontar el monto de una cuenta de Liquidez.
+-- Se guarda de cuál y cuánto, así al volver a "pendiente", cambiar el monto o borrar el
+-- vencimiento, el saldo se corrige solo (lo hace el trigger, no la app).
+alter table public.vencimientos add column if not exists saldo_descontado_id uuid references public.saldos(id) on delete set null;
+alter table public.vencimientos add column if not exists monto_descontado numeric(14,2);
+
+create or replace function public.meses_entre(p_desde date, p_hasta date)
+returns int language sql immutable set search_path = public as $$
+  select ((extract(year from p_hasta) - extract(year from p_desde)) * 12
+        + extract(month from p_hasta) - extract(month from p_desde))::int
+$$;
+
+create or replace function public.saldo_al_pagar()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  pagado_viejo boolean := tg_op = 'UPDATE' and old.estado in ('pagado', 'debitado');
+  pagado_nuevo boolean := new.estado in ('pagado', 'debitado');
+  v_moneda text;
+  v_importe numeric;
+begin
+  if not pagado_nuevo then
+    new.saldo_descontado_id := null;
+  end if;
+  -- importe que corresponde descontar ahora (según la moneda de la cuenta elegida)
+  if pagado_nuevo and new.saldo_descontado_id is not null then
+    select moneda into v_moneda from public.saldos where id = new.saldo_descontado_id and user_id = new.user_id;
+    if v_moneda is null then
+      new.saldo_descontado_id := null;      -- cuenta ajena o inexistente: no se descuenta
+    else
+      v_importe := case when v_moneda = 'USD' then coalesce(new.monto_usd, 0) else coalesce(new.monto, 0) end;
+    end if;
+  end if;
+  -- sin cambios en lo descontado: nada que hacer
+  if pagado_viejo and old.monto_descontado is not null
+     and new.saldo_descontado_id is not distinct from old.saldo_descontado_id
+     and v_importe is not distinct from old.monto_descontado then
+    new.monto_descontado := old.monto_descontado;
+    return new;
+  end if;
+  -- devolver lo que se había descontado antes
+  if pagado_viejo and old.saldo_descontado_id is not null and old.monto_descontado is not null then
+    update public.saldos set saldo = saldo + old.monto_descontado
+     where id = old.saldo_descontado_id and user_id = old.user_id;
+  end if;
+  new.monto_descontado := null;
+  -- descontar lo nuevo
+  if pagado_nuevo and new.saldo_descontado_id is not null and v_importe is not null then
+    update public.saldos set saldo = saldo - v_importe where id = new.saldo_descontado_id and user_id = new.user_id;
+    new.monto_descontado := v_importe;
+  end if;
+  return new;
+end $$;
+drop trigger if exists saldo_al_pagar on public.vencimientos;
+create trigger saldo_al_pagar before insert or update on public.vencimientos
+  for each row execute function public.saldo_al_pagar();
+
+-- borrar un vencimiento pagado devuelve lo descontado
+create or replace function public.saldo_al_borrar()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.saldo_descontado_id is not null and old.monto_descontado is not null then
+    update public.saldos set saldo = saldo + old.monto_descontado where id = old.saldo_descontado_id and user_id = old.user_id;
+  end if;
+  return old;
+end $$;
+drop trigger if exists saldo_al_borrar on public.vencimientos;
+create trigger saldo_al_borrar after delete on public.vencimientos
+  for each row execute function public.saldo_al_borrar();
+revoke execute on function public.saldo_al_pagar(), public.saldo_al_borrar() from public, anon, authenticated;
+
+create or replace function public.generar_mes(p_periodo date default null)
+returns integer language plpgsql security invoker set search_path = public as $$
+declare
+  v_periodo date := date_trunc('month', coalesce(p_periodo, public.hoy_ar()))::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, monto_exacto, origen, cuota_numero)
+  select c.user_id, c.id, v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         c.monto_estimado, c.monto_estimado_usd, false, 'auto',
+         case when c.cuotas is not null then public.meses_entre(c.cuota_desde, v_periodo) + 1 end
+    from public.cuentas c
+   where c.activa and c.user_id = auth.uid()
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+     and (c.cuotas is null or (c.cuota_desde is not null
+          and public.meses_entre(c.cuota_desde, v_periodo) between 0 and c.cuotas - 1))
+  on conflict (cuenta_id, periodo) do nothing;
+  get diagnostics v_creados = row_count;
+  -- cuotas terminadas: la cuenta se apaga sola
+  update public.cuentas c set activa = false
+   where c.user_id = auth.uid() and c.activa and c.cuotas is not null and c.cuota_desde is not null
+     and public.meses_entre(c.cuota_desde, date_trunc('month', public.hoy_ar())::date) >= c.cuotas;
+  return v_creados;
+end $$;
+
+create or replace function public.generar_mes_para(p_user uuid, p_periodo date)
+returns integer language plpgsql security definer set search_path = public as $$
+declare
+  v_periodo date := date_trunc('month', p_periodo)::date;
+  v_ultimo  int  := extract(day from (v_periodo + interval '1 month' - interval '1 day'))::int;
+  v_creados int;
+begin
+  insert into public.vencimientos (user_id, cuenta_id, periodo, fecha_vencimiento, monto, monto_usd, monto_exacto, origen, cuota_numero)
+  select c.user_id, c.id, v_periodo,
+         v_periodo + (least(c.dia_vencimiento, v_ultimo) - 1),
+         c.monto_estimado, c.monto_estimado_usd, false, 'auto',
+         case when c.cuotas is not null then public.meses_entre(c.cuota_desde, v_periodo) + 1 end
+    from public.cuentas c
+   where c.activa and c.user_id = p_user
+     and c.creado_en::date <= (v_periodo + interval '1 month' - interval '1 day')::date
+     and public.toca_en_mes(c.frecuencia, c.mes_inicio, v_periodo)
+     and (c.cuotas is null or (c.cuota_desde is not null
+          and public.meses_entre(c.cuota_desde, v_periodo) between 0 and c.cuotas - 1))
+  on conflict (cuenta_id, periodo) do nothing;
+  get diagnostics v_creados = row_count;
+  return v_creados;
+end $$;
+
+-- Al cambiar frecuencia o cuotas: quitar los meses ya generados que ya no corresponden
+create or replace function public.ajustar_frecuencia(p_cuenta uuid)
+returns integer language plpgsql set search_path = public as $$
+declare v_n int;
+begin
+  delete from public.vencimientos v
+   using public.cuentas c
+   where c.id = p_cuenta and c.user_id = auth.uid()
+     and v.cuenta_id = c.id
+     and v.periodo >= date_trunc('month', public.hoy_ar())::date
+     and v.estado = 'pendiente' and v.origen = 'auto'
+     and (not public.toca_en_mes(c.frecuencia, c.mes_inicio, v.periodo)
+          or (c.cuotas is not null and (c.cuota_desde is null
+              or public.meses_entre(c.cuota_desde, v.periodo) not between 0 and c.cuotas - 1)));
+  get diagnostics v_n = row_count;
+  -- y numerar las cuotas de los que quedan (por si cambió el primer mes)
+  update public.vencimientos v
+     set cuota_numero = case when c.cuotas is not null and public.meses_entre(c.cuota_desde, v.periodo) between 0 and c.cuotas - 1
+                            then public.meses_entre(c.cuota_desde, v.periodo) + 1 end
+    from public.cuentas c
+   where c.id = p_cuenta and c.user_id = auth.uid() and v.cuenta_id = c.id
+     and v.cuota_numero is distinct from (case when c.cuotas is not null and public.meses_entre(c.cuota_desde, v.periodo) between 0 and c.cuotas - 1
+                            then public.meses_entre(c.cuota_desde, v.periodo) + 1 end);
+  return v_n;
+end $$;
+
+-- Débitos automáticos: al pasar a "debitado" se descuentan de la cuenta vinculada a su medio de pago
+create or replace function public.actualizar_debitos()
+returns integer language plpgsql set search_path = public as $$
+declare v_n int;
+begin
+  update public.vencimientos v
+     set estado = 'debitado', fecha_pago = v.fecha_vencimiento,
+         saldo_descontado_id = (select m.saldo_id from public.medios_pago m
+                                 where m.user_id = v.user_id and m.nombre = c.medio_pago and m.saldo_id is not null limit 1)
+    from public.cuentas c
+   where c.id = v.cuenta_id and c.debito_automatico and v.estado = 'pendiente'
+     and v.fecha_vencimiento <= public.hoy_ar() and v.user_id = auth.uid();
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;
+
+create or replace function public.actualizar_debitos_para(p_user uuid)
+returns integer language plpgsql security definer set search_path = public as $$
+declare v_n int;
+begin
+  update public.vencimientos v
+     set estado = 'debitado', fecha_pago = v.fecha_vencimiento,
+         saldo_descontado_id = (select m.saldo_id from public.medios_pago m
+                                 where m.user_id = v.user_id and m.nombre = c.medio_pago and m.saldo_id is not null limit 1)
+    from public.cuentas c
+   where c.id = v.cuenta_id and c.debito_automatico and v.estado = 'pendiente'
+     and v.fecha_vencimiento < public.hoy_ar() and v.user_id = p_user;
+  get diagnostics v_n = row_count;
+  return v_n;
+end $$;

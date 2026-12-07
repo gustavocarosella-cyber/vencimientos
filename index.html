@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=40">
+  <link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
 
@@ -164,6 +164,7 @@
         </select>
       </label>
       <label>Fecha de pago <input name="fecha_pago" type="date"></label>
+      <label id="venc-descontar-fila">Descontado de <select name="saldo_descontado"></select></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
       <div class="zona-adjuntos" id="adj-venc"></div>
       <div class="botones">
@@ -200,6 +201,14 @@
           </select>
         </label>
         <p class="ayuda-dlg" id="meses-frecuencia"></p>
+      </div>
+      <label class="check"><input name="en_cuotas" type="checkbox"> Compra en cuotas</label>
+      <div id="bloque-cuotas" hidden>
+        <div class="fila">
+          <label>Cuotas <input name="cuotas" type="number" min="1" max="120" inputmode="numeric"></label>
+          <label>Mes de la 1.ª <input name="cuota_desde" type="month"></label>
+        </div>
+        <p class="ayuda-dlg" id="cuotas-ayuda"></p>
       </div>
       <div class="fila">
         <label>Monto estimado $ <input name="monto_estimado" inputmode="decimal" autocomplete="off"></label>
@@ -261,6 +270,7 @@
       </div>
       <label>Medio de pago <select name="medio_pago" data-lista="medios"></select></label>
       <label class="check"><input name="pagado" type="checkbox"> Ya está pagado</label>
+      <label id="suelto-descontar-fila" hidden>Descontado de <select name="saldo_descontado"></select></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
       <div class="zona-adjuntos" id="adj-suelto"></div>
       <div class="botones">
@@ -389,6 +399,19 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-pagar">
+    <form method="dialog" id="form-pagar">
+      <h2 id="pagar-titulo">Pagar</h2>
+      <p class="pagar-monto" id="pagar-monto"></p>
+      <label>Descontar de <select name="saldo"></select></label>
+      <p class="ayuda-dlg" id="pagar-ayuda"></p>
+      <div class="botones">
+        <button class="btn primario" value="ok">Marcar pagado</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -413,6 +436,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=40"></script>
+  <script type="module" src="app.js?v=41"></script>
 </body>
 </html>
