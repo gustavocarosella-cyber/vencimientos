@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=39">
+  <link rel="stylesheet" href="styles.css?v=40">
 </head>
 <body>
 
@@ -370,6 +370,25 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-compartir">
+    <form method="dialog" id="form-compartir">
+      <h2>Adjuntar lo compartido</h2>
+      <div class="comp-archivos" id="comp-archivos"></div>
+      <label>Vencimiento de <span id="comp-mes"></span> <select name="venc"></select></label>
+      <div class="tipo-monto" role="radiogroup" aria-label="Adjuntar como">
+        <span>Es</span>
+        <label><input type="radio" name="tipo" value="comprobante"><span>Comprobante de pago</span></label>
+        <label><input type="radio" name="tipo" value="factura"><span>Factura</span></label>
+      </div>
+      <label class="check" id="comp-pagado-fila"><input type="checkbox" name="pagado"> Marcarlo como pagado hoy</label>
+      <p class="ayuda-dlg" id="comp-resultado" aria-live="polite"></p>
+      <div class="botones">
+        <button class="btn primario" type="button" id="comp-adjuntar">Adjuntar</button>
+        <button class="btn" type="button" id="comp-cancelar">Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -394,6 +413,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=39"></script>
+  <script type="module" src="app.js?v=40"></script>
 </body>
 </html>

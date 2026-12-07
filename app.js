@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '39'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '40'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -261,6 +261,7 @@ async function entrar() {
   await cargarMes();
   refrescarSuscripcion();
   recordarEspacio();
+  revisarCompartido();
 }
 
 // ---------------------------------------------------------------- carga de datos
@@ -2140,6 +2141,107 @@ async function abrirDriveRefrescar() {
   const r = $('#drive-resultado'), txt = r.textContent, clase = r.className;
   if (dlgDrive.open) { dlgDrive.close(); await abrirDrive(); r.textContent = txt; r.className = clase; $('#drive-progreso').hidden = false; }
 }
+
+// ---------------------------------------------------------------- "Compartir → Vtos GLC" (desde otras apps del celular)
+const dlgCompartir = $('#dlg-compartir');
+let compartido = null;   // { archivos: File[], texto: string }
+
+async function leerCompartido() {
+  if (!('caches' in window)) return null;
+  const c = await caches.open('vtos-compartido');
+  const meta = await c.match('./compartido/meta');
+  if (!meta) return null;
+  const { n, texto } = await meta.json();
+  const archivos = [];
+  for (let i = 0; i < n; i++) {
+    const r = await c.match(`./compartido/${i}`);
+    if (!r) continue;
+    const blob = await r.blob();
+    archivos.push(new File([blob], decodeURIComponent(r.headers.get('X-Nombre') || `archivo-${i + 1}`), { type: blob.type }));
+  }
+  return { archivos, texto: (texto || '').trim() };
+}
+const borrarCompartido = () => ('caches' in window ? caches.delete('vtos-compartido') : Promise.resolve());
+
+// Al entrar con ?compartido=1: abre el diálogo para elegir el vencimiento
+async function revisarCompartido() {
+  const q = new URLSearchParams(location.search).get('compartido');
+  if (!q) return;
+  history.replaceState(null, '', location.pathname);
+  if (q === 'error') return toast('No se pudo recibir lo compartido. Probá de nuevo.');
+  try { compartido = await leerCompartido(); } catch { compartido = null; }
+  if (!compartido || (!compartido.archivos.length && !compartido.texto)) return toast('No llegó ningún archivo para adjuntar');
+  abrirCompartido();
+}
+
+function opcionesVencCompartir() {
+  const pend = (v) => v.estado === 'pendiente' || v.estado === 'a_revisar';
+  const nom = (v) => v.cuentas?.nombre ?? v.nombre ?? 'Pago';
+  const fila = (v) => {
+    const f = deISO(v.fecha_vencimiento);
+    const m = v.monto != null ? ` — $ ${montoTexto(v.monto)}` : '';
+    return `<option value="${v.id}">${f.getDate()} ${DIAS[f.getDay()]} · ${esc(nom(v))}${m}</option>`;
+  };
+  const porFecha = (a, b) => a.fecha_vencimiento.localeCompare(b.fecha_vencimiento) || nom(a).localeCompare(nom(b));
+  const p = estado.vencimientos.filter(pend).sort(porFecha), h = estado.vencimientos.filter((v) => !pend(v)).sort(porFecha);
+  return `<option value="">Elegí el vencimiento…</option>`
+    + (p.length ? `<optgroup label="Pendientes">${p.map(fila).join('')}</optgroup>` : '')
+    + (h.length ? `<optgroup label="Ya pagados">${h.map(fila).join('')}</optgroup>` : '');
+}
+
+function abrirCompartido() {
+  const f = $('#form-compartir'), { archivos, texto } = compartido;
+  const soloEnlaces = !archivos.length && texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u));
+  const desc = archivos.length
+    ? archivos.map((a) => `${a.type === 'application/pdf' ? '📄' : a.type.startsWith('image/') ? '🖼️' : '📝'} ${esc(a.name)} <small>(${tamTexto(a.size)})</small>`).join('<br>')
+    : soloEnlaces ? `🔗 ${esc(texto)}` : `📝 Texto: “${esc(texto.slice(0, 120))}${texto.length > 120 ? '…' : ''}”`;
+  const img = archivos.find((a) => a.type.startsWith('image/'));
+  $('#comp-archivos').innerHTML = desc + (img ? `<img class="comp-vista" alt="" src="${URL.createObjectURL(img)}">` : '');
+  $('#comp-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
+  f.venc.innerHTML = opcionesVencCompartir();
+  f.querySelector('[name=tipo][value=comprobante]').checked = true;
+  f.pagado.checked = true;
+  actualizarPagadoCompartir();
+  $('#comp-resultado').textContent = '';
+  dlgCompartir.showModal();
+}
+function actualizarPagadoCompartir() {
+  const f = $('#form-compartir'), v = estado.vencimientos.find((x) => x.id === f.venc.value);
+  const pend = !v || v.estado === 'pendiente' || v.estado === 'a_revisar';
+  $('#comp-pagado-fila').hidden = f.tipo.value !== 'comprobante' || !pend;
+}
+$('#form-compartir').addEventListener('change', actualizarPagadoCompartir);
+
+$('#comp-adjuntar').addEventListener('click', async (e) => {
+  const f = $('#form-compartir'), boton = e.currentTarget, res = $('#comp-resultado');
+  const v = estado.vencimientos.find((x) => x.id === f.venc.value);
+  if (!v) { res.textContent = 'Elegí a qué vencimiento va.'; f.venc.focus(); return; }
+  const tipo = f.tipo.value, pagar = !$('#comp-pagado-fila').hidden && f.pagado.checked;
+  boton.disabled = true; res.textContent = 'Adjuntando…';
+  // Se reutiliza la misma lógica de adjuntos del diálogo del vencimiento (en una zona invisible)
+  const zona = document.createElement('div');
+  zona.hidden = true; document.body.append(zona);
+  renderAdjuntos(zona, v);
+  const antes = (v.adjuntos ?? []).length;
+  try {
+    const { archivos, texto } = compartido;
+    if (archivos.length) await subirAdjuntos(zona, tipo, archivos);
+    else if (texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u))) {
+      zona.querySelector(`[data-enlace="${tipo}"]`).value = texto;
+      await agregarEnlace(zona, tipo);
+    } else {
+      const sello = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16).replace(' ', '_').replace(':', '-');
+      await subirAdjuntos(zona, tipo, [new File([texto], `texto-compartido_${sello}.txt`, { type: 'text/plain' })]);
+    }
+  } finally { zona.remove(); boton.disabled = false; }
+  if ((v.adjuntos ?? []).length === antes) { res.textContent = 'No se pudo adjuntar. Probá de nuevo.'; return; }
+  if (pagar) await alternarPago(v.id);
+  await borrarCompartido();
+  compartido = null;
+  dlgCompartir.close();
+  toast(`Adjuntado a ${v.cuentas?.nombre ?? v.nombre ?? 'el vencimiento'}${pagar ? ' y marcado como pagado' : ''}`);
+});
+$('#comp-cancelar').addEventListener('click', async () => { await borrarCompartido(); compartido = null; dlgCompartir.close(); });
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

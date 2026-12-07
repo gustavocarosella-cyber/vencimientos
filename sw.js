@@ -1,7 +1,7 @@
 // Service worker: la app abre aunque no haya señal (muestra la última versión guardada).
 // Siempre pide la versión más nueva al servidor (sin usar la memoria del navegador),
 // así nunca queda una mezcla de archivos viejos y nuevos.
-const CACHE = 'vencimientos-v39';
+const CACHE = 'vencimientos-v40';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.json', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -9,11 +9,30 @@ self.addEventListener('install', (e) => {
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys()
-    .then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== COMPARTIDO).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// "Compartir → Vtos GLC" (Android): Android manda los archivos acá; se guardan un momento
+// y se abre la app, que pregunta a qué vencimiento adjuntarlos.
+const COMPARTIDO = 'vtos-compartido';
+async function recibirCompartido(req) {
+  const datos = await req.formData();
+  await caches.delete(COMPARTIDO);
+  const c = await caches.open(COMPARTIDO);
+  const archivos = datos.getAll('archivos').filter((f) => f && typeof f !== 'string' && f.size);
+  await Promise.all(archivos.map((f, i) => c.put(`./compartido/${i}`,
+    new Response(f, { headers: { 'Content-Type': f.type || 'application/octet-stream', 'X-Nombre': encodeURIComponent(f.name || `archivo-${i + 1}`) } }))));
+  const texto = ['title', 'text', 'url'].map((k) => datos.get(k)).filter((x) => typeof x === 'string' && x.trim()).join('\n');
+  await c.put('./compartido/meta', new Response(JSON.stringify({ n: archivos.length, texto, cuando: Date.now() }), { headers: { 'Content-Type': 'application/json' } }));
+  return Response.redirect('./?compartido=1', 303);
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  if (e.request.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/compartir')) {
+    e.respondWith(recibirCompartido(e.request).catch(() => Response.redirect('./?compartido=error', 303)));
+    return;
+  }
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return; // Supabase va directo a la red
   e.respondWith(
     fetch(url.href, { cache: 'no-cache', credentials: 'same-origin' })

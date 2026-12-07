@@ -423,3 +423,7 @@ a.en-drive { text-decoration: none; }
 a.en-drive:hover { text-decoration: underline; }
 .adj-cab { flex-wrap: wrap; }
 .adj-botones { display: inline-flex; gap: 6px; flex-wrap: nowrap; margin-left: auto; }
+.comp-archivos { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.comp-archivos small { color: var(--gris); }
+.comp-vista { display: block; max-width: 100%; max-height: 180px; margin-top: 8px; border-radius: 8px; border: 1px solid var(--borde); object-fit: contain; }
+.tipo-monto input[value=comprobante]:checked + span, .tipo-monto input[value=factura]:checked + span { background: var(--azul-claro, #e6eef8); color: var(--azul, #1f3a5f); border-color: var(--azul, #1f3a5f); font-weight: 600; }
