@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '41'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '42'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -2264,20 +2264,33 @@ async function revisarCompartido() {
   abrirCompartido();
 }
 
-function opcionesVencCompartir() {
+// Lista propia en lugar de un <select>: el desplegable nativo de Android usa letra grande que no
+// se puede achicar, y con muchos vencimientos se hacía largo de recorrer.
+function listaVencCompartir() {
   const pend = (v) => v.estado === 'pendiente' || v.estado === 'a_revisar';
   const nom = (v) => v.cuentas?.nombre ?? v.nombre ?? 'Pago';
   const fila = (v) => {
     const f = deISO(v.fecha_vencimiento);
-    const m = v.monto != null ? ` — $ ${montoTexto(v.monto)}` : '';
-    return `<option value="${v.id}">${f.getDate()} ${DIAS[f.getDay()]} · ${esc(nom(v))}${m}</option>`;
+    return `<button type="button" class="comp-fila" role="option" data-venc="${v.id}">
+      <span class="cf-dia">${f.getDate()}<small>${DIAS[f.getDay()]}</small></span>
+      <span class="cf-nom">${esc(nom(v))}</span>
+      <span class="cf-monto">${v.monto != null ? pesos.format(v.monto) : '—'}</span></button>`;
   };
   const porFecha = (a, b) => a.fecha_vencimiento.localeCompare(b.fecha_vencimiento) || nom(a).localeCompare(nom(b));
   const p = estado.vencimientos.filter(pend).sort(porFecha), h = estado.vencimientos.filter((v) => !pend(v)).sort(porFecha);
-  return `<option value="">Elegí el vencimiento…</option>`
-    + (p.length ? `<optgroup label="Pendientes">${p.map(fila).join('')}</optgroup>` : '')
-    + (h.length ? `<optgroup label="Ya pagados">${h.map(fila).join('')}</optgroup>` : '');
+  return (p.length ? `<div class="comp-grupo">Pendientes</div>${p.map(fila).join('')}` : '')
+    + (h.length ? `<div class="comp-grupo">Ya pagados</div>${h.map(fila).join('')}` : '')
+    || '<p class="ayuda-dlg">No hay vencimientos en este mes.</p>';
 }
+$('#comp-lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-venc]');
+  if (!b) return;
+  const f = $('#form-compartir');
+  f.venc.value = b.dataset.venc;
+  $('#comp-lista').querySelectorAll('.comp-fila').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+  $('#comp-resultado').textContent = '';
+  actualizarPagadoCompartir();
+});
 
 function abrirCompartido() {
   const f = $('#form-compartir'), { archivos, texto } = compartido;
@@ -2288,7 +2301,9 @@ function abrirCompartido() {
   const img = archivos.find((a) => a.type.startsWith('image/'));
   $('#comp-archivos').innerHTML = desc + (img ? `<img class="comp-vista" alt="" src="${URL.createObjectURL(img)}">` : '');
   $('#comp-mes').textContent = `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`;
-  f.venc.innerHTML = opcionesVencCompartir();
+  f.venc.value = '';
+  $('#comp-lista').innerHTML = listaVencCompartir();
+  $('#comp-lista').scrollTop = 0;
   f.querySelector('[name=tipo][value=comprobante]').checked = true;
   f.pagado.checked = true;
   actualizarPagadoCompartir();
@@ -2305,7 +2320,7 @@ $('#form-compartir').addEventListener('change', actualizarPagadoCompartir);
 $('#comp-adjuntar').addEventListener('click', async (e) => {
   const f = $('#form-compartir'), boton = e.currentTarget, res = $('#comp-resultado');
   const v = estado.vencimientos.find((x) => x.id === f.venc.value);
-  if (!v) { res.textContent = 'Elegí a qué vencimiento va.'; f.venc.focus(); return; }
+  if (!v) { res.textContent = 'Elegí a qué vencimiento va (tocá uno de la lista).'; return; }
   const tipo = f.tipo.value, pagar = !$('#comp-pagado-fila').hidden && f.pagado.checked;
   boton.disabled = true; res.textContent = 'Adjuntando…';
   // Se reutiliza la misma lógica de adjuntos del diálogo del vencimiento (en una zona invisible)

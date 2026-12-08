@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=41">
+  <link rel="stylesheet" href="styles.css?v=42">
 </head>
 <body>
 
@@ -384,7 +384,9 @@
     <form method="dialog" id="form-compartir">
       <h2>Adjuntar lo compartido</h2>
       <div class="comp-archivos" id="comp-archivos"></div>
-      <label>Vencimiento de <span id="comp-mes"></span> <select name="venc"></select></label>
+      <div class="comp-elegir-tit">Vencimiento de <span id="comp-mes"></span></div>
+      <input type="hidden" name="venc">
+      <div class="comp-lista" id="comp-lista" role="listbox" aria-label="Vencimiento"></div>
       <div class="tipo-monto" role="radiogroup" aria-label="Adjuntar como">
         <span>Es</span>
         <label><input type="radio" name="tipo" value="comprobante"><span>Comprobante de pago</span></label>
@@ -436,6 +438,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=41"></script>
+  <script type="module" src="app.js?v=42"></script>
 </body>
 </html>
