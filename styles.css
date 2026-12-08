@@ -441,3 +441,16 @@ a.en-drive:hover { text-decoration: underline; }
 .cf-monto { font-variant-numeric: tabular-nums; color: var(--gris); font-size: 13px; }
 .comp-fila[aria-selected="true"] { background: var(--azul-claro, #e6eef8); box-shadow: inset 3px 0 0 var(--azul, #1f3a5f); }
 .comp-fila[aria-selected="true"] .cf-nom { font-weight: 700; }
+/* Factura anticipada */
+.btn-anticipada { width: 100%; justify-content: center; font-weight: 600; }
+.ant-fila { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .8fr) auto; gap: 8px; align-items: end; margin-bottom: 6px; }
+.ant-fila label { font-size: 12px; }
+.ant-fila input { padding: 8px; font-size: 14px; }
+.ant-fila .adj-borrar { padding-bottom: 10px; }
+.btn-link { background: none; border: 0; padding: 2px 0; color: var(--azul, #1f3a5f); font: inherit; font-size: 13px; text-align: left; text-decoration: underline; cursor: pointer; }
+:root[data-tema="oscuro"] .btn-link { color: #9cc3ff; }
+@media (max-width: 520px) {
+  .ant-fila { grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) auto; padding-bottom: 6px; border-bottom: 1px dashed var(--borde); }
+  .ant-fila label:first-child { grid-column: 1 / 3; }
+  .ant-fila .adj-borrar { grid-row: 1; grid-column: 3; }
+}

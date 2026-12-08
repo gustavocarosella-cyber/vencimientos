@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '42'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '43'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -265,10 +265,11 @@ async function entrar() {
 }
 
 // ---------------------------------------------------------------- carga de datos
+const SEL_VENC = '*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes, cuotas), adjuntos(id, tipo, nombre, ruta, mime, tamano, url)';
 async function cargarMes() {
   actualizarTitulo();
   const { data, error } = await sb.from('vencimientos')
-    .select('*, cuentas(nombre, categoria, medio_pago, debito_automatico, orden, orden_mes, cuotas), adjuntos(id, tipo, nombre, ruta, mime, tamano, url)')
+    .select(SEL_VENC)
     .eq('periodo', iso(estado.periodo))
     .order('fecha_vencimiento');
   if (error) return fallo(error, 'cargar el mes');
@@ -756,6 +757,7 @@ async function editarCuenta(c) {
   f.reset();
   $('#cuenta-titulo').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
   $('#cuenta-borrar').hidden = !c;
+  $('#cuenta-anticipada').hidden = !c;
   llenarSelect(f.categoria, 'categorias', c?.categoria ?? 'Tarjeta');
   f.frecuencia.value = c?.frecuencia || 'mensual';
   f.mes_inicio.value = String(c?.mes_inicio || estado.periodo.getMonth() + 1);
@@ -772,6 +774,7 @@ async function editarCuenta(c) {
     f.alias_email.value = c.alias_email ?? ''; f.notas.value = c.notas ?? ''; f.activa.checked = c.activa;
   }
   const r = await abrirDialogo(dlg);
+  if (r === 'anticipada') return abrirAnticipada(c);
   if (r === 'borrar') {
     if (!confirm(`¿Eliminar "${c.nombre}" y TODO su historial de vencimientos?\n\nSi solo dejaste de pagarla, mejor destildá "Activa".`)) return;
     await borrarArchivosDe({ cuentaId: c.id });
@@ -1882,6 +1885,7 @@ async function recordarEspacio() {
 function renderAdjuntos(cont, v) {
   if (!v) { cont.innerHTML = '<p class="ayuda-dlg">Guardá el pago para poder adjuntarle facturas y comprobantes.</p>'; return; }
   cont.dataset.venc = v.id;
+  cont._venc = v;   // por si el vencimiento no es del mes que se está viendo (factura anticipada)
   const lista = v.adjuntos ?? [];
   const bloque = (tipo) => {
     const items = lista.filter((a) => a.tipo === tipo);
@@ -1903,7 +1907,7 @@ function renderAdjuntos(cont, v) {
   };
   cont.innerHTML = bloque('factura') + bloque('comprobante') + (avisoEspacio() ? `<p class="espacio-aviso">${avisoEspacio()}</p>` : '');
 }
-const vencDeZona = (cont) => estado.vencimientos.find((x) => x.id === cont.dataset.venc);
+const vencDeZona = (cont) => estado.vencimientos.find((x) => x.id === cont.dataset.venc) ?? cont._venc;
 
 async function subirAdjuntos(cont, tipo, archivos) {
   const v = vencDeZona(cont);
@@ -1959,7 +1963,8 @@ async function borrarAdjunto(cont, id) {
 
 // Pegar desde el portapapeles: una imagen se guarda como PNG/JPG; un texto, como .txt.
 // Si lo copiado es solo un enlace (https://...), se agrega como enlace.
-async function pegarPortapapeles(cont, tipo) {
+// Lee el portapapeles: { archivo } (imagen o texto como .txt), { enlaces } (solo https://...) o null
+async function leerPortapapeles() {
   const sello = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16).replace(' ', '_').replace(':', '-');
   let archivo = null, texto = '';
   try {
@@ -1982,23 +1987,30 @@ async function pegarPortapapeles(cont, tipo) {
     } else if (navigator.clipboard?.readText) {
       texto = await navigator.clipboard.readText();
     } else {
-      return toast('Este navegador no permite pegar desde el portapapeles');
+      toast('Este navegador no permite pegar desde el portapapeles'); return null;
     }
   } catch (err) {
-    return toast(err?.name === 'NotAllowedError'
+    toast(err?.name === 'NotAllowedError'
       ? 'No hay permiso para leer el portapapeles: habilitalo en el candado de la barra de direcciones'
       : 'No se pudo leer el portapapeles');
+    return null;
   }
   if (!archivo) {
     texto = (texto || '').trim();
-    if (!texto) return toast('El portapapeles está vacío (copiá una imagen o un texto)');
-    if (texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u))) {   // solo enlaces
-      cont.querySelector(`[data-enlace="${tipo}"]`).value = texto;
-      return agregarEnlace(cont, tipo);
-    }
+    if (!texto) { toast('El portapapeles está vacío (copiá una imagen o un texto)'); return null; }
+    if (texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u))) return { enlaces: texto };
     archivo = new File([texto], `texto-pegado_${sello}.txt`, { type: 'text/plain' });
   }
-  return subirAdjuntos(cont, tipo, [archivo]);
+  return { archivo };
+}
+async function pegarPortapapeles(cont, tipo) {
+  const r = await leerPortapapeles();
+  if (!r) return;
+  if (r.enlaces) {
+    cont.querySelector(`[data-enlace="${tipo}"]`).value = r.enlaces;
+    return agregarEnlace(cont, tipo);
+  }
+  return subirAdjuntos(cont, tipo, [r.archivo]);
 }
 
 // Enlaces (p. ej. archivos que ya están en Google Drive): uno o varios por zona, separados por espacio o renglón
@@ -2346,7 +2358,151 @@ $('#comp-adjuntar').addEventListener('click', async (e) => {
   dlgCompartir.close();
   toast(`Adjuntado a ${v.cuentas?.nombre ?? v.nombre ?? 'el vencimiento'}${pagar ? ' y marcado como pagado' : ''}`);
 });
+// Desde "Compartir": elegir la cuenta y seguir como factura anticipada
+$('#comp-a-anticipada').addEventListener('click', () => {
+  const activas = [...estado.cuentas].filter((c) => c.activa).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  $('#comp-lista').innerHTML = '<div class="comp-grupo">¿De qué cuenta es la factura?</div>' + activas.map((c) =>
+    `<button type="button" class="comp-fila" data-ant-cuenta="${c.id}"><span class="cf-dia">${c.dia_vencimiento}<small>día</small></span>
+      <span class="cf-nom">${esc(c.nombre)}</span><span class="cf-monto">${esc(c.categoria ?? '')}</span></button>`).join('');
+  $('#comp-lista').scrollTop = 0;
+});
+$('#comp-lista').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ant-cuenta]');
+  if (!b) return;
+  e.stopImmediatePropagation();
+  const c = estado.cuentas.find((x) => x.id === b.dataset.antCuenta);
+  const { archivos, texto } = compartido;
+  const items = archivos.length ? archivos
+    : texto.split(/\s+/).every((u) => /^https?:\/\/\S+$/i.test(u)) ? texto.split(/\s+/)
+    : [new File([texto], 'texto-compartido.txt', { type: 'text/plain' })];
+  dlgCompartir.close();
+  abrirAnticipada(c, items, async () => { await borrarCompartido(); compartido = null; });
+}, true);
 $('#comp-cancelar').addEventListener('click', async () => { await borrarCompartido(); compartido = null; dlgCompartir.close(); });
+
+// ---------------------------------------------------------------- factura anticipada
+// Una factura que llega antes de que exista el mes (p. ej. AYSAM manda en diciembre una factura con
+// vencimientos el 4/1 y el 4/2): se crea ya el vencimiento de cada mes con fecha y monto exactos y la
+// factura adjunta. generar_mes después no lo duplica (único por cuenta + mes) y, como queda con
+// origen 'adelantado', la limpieza al cambiar la frecuencia no lo borra.
+const dlgAnt = $('#dlg-anticipada');
+let ant = null;   // { cuenta, items: (File | string enlace)[], alGuardar }
+
+function filaAnticipada(fecha = '', monto = '', usd = '') {
+  return `<div class="ant-fila">
+    <label>Vence <input type="date" name="af_fecha" value="${fecha}" required></label>
+    <label>Monto $ <input name="af_monto" inputmode="decimal" autocomplete="off" placeholder="exacto" value="${monto}"></label>
+    <label>US$ <input name="af_usd" inputmode="decimal" autocomplete="off" placeholder="opcional" value="${usd}"></label>
+    <button type="button" class="adj-borrar" data-quitar-fila aria-label="Quitar este vencimiento">✕</button></div>`;
+}
+function pintarArchivosAnt() {
+  $('#ant-archivos').innerHTML = ant.items.map((x, i) => typeof x === 'string'
+    ? `<div class="adj-item"><span class="adj-ver">🔗 <span>${esc(x)}</span></span><button type="button" class="adj-borrar" data-quitar-arch="${i}" aria-label="Quitar">✕</button></div>`
+    : `<div class="adj-item"><span class="adj-ver">${x.type === 'application/pdf' ? '📄' : x.type === 'text/plain' ? '📝' : '🖼️'} <span>${esc(x.name)}</span></span><small>${tamTexto(x.size)}</small><button type="button" class="adj-borrar" data-quitar-arch="${i}" aria-label="Quitar">✕</button></div>`).join('');
+}
+function abrirAnticipada(cuenta, items = [], alGuardar = null) {
+  ant = { cuenta, items: [...items], alGuardar };
+  $('#ant-titulo').textContent = `Factura anticipada — ${cuenta.nombre}`;
+  // Propone el mes siguiente, en el día de vencimiento de la cuenta
+  const m = sumarMeses(primerDia(hoy()), 1), ult = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+  const fecha = iso(new Date(m.getFullYear(), m.getMonth(), Math.min(cuenta.dia_vencimiento || 1, ult)));
+  $('#ant-filas').innerHTML = filaAnticipada(fecha);
+  $('#ant-resultado').textContent = '';
+  pintarArchivosAnt();
+  dlgAnt.showModal();
+}
+function agregarArchivosAnt(files) {
+  for (const f of files) {
+    if (!mimeDe(f)) { toast(`"${f.name}": solo se aceptan PDF, JPG, PNG o TXT`); continue; }
+    ant.items.push(f);
+  }
+  pintarArchivosAnt();
+}
+$('#ant-archivo').addEventListener('change', (e) => { agregarArchivosAnt([...e.target.files]); e.target.value = ''; });
+$('#ant-pegar').addEventListener('click', async () => {
+  const r = await leerPortapapeles();
+  if (!r) return;
+  if (r.enlaces) { ant.items.push(...r.enlaces.split(/\s+/)); pintarArchivosAnt(); } else agregarArchivosAnt([r.archivo]);
+});
+const zonaAnt = $('#ant-zona');
+zonaAnt.addEventListener('dragover', (e) => { e.preventDefault(); zonaAnt.classList.add('encima'); });
+zonaAnt.addEventListener('dragleave', (e) => { if (!zonaAnt.contains(e.relatedTarget)) zonaAnt.classList.remove('encima'); });
+zonaAnt.addEventListener('drop', (e) => { e.preventDefault(); zonaAnt.classList.remove('encima'); agregarArchivosAnt([...e.dataTransfer.files]); });
+$('#form-anticipada').addEventListener('click', (e) => {
+  const qa = e.target.closest('[data-quitar-arch]');
+  if (qa) { ant.items.splice(Number(qa.dataset.quitarArch), 1); return pintarArchivosAnt(); }
+  if (e.target.closest('[data-quitar-fila]') && $('#ant-filas').children.length > 1) e.target.closest('.ant-fila').remove();
+});
+$('#ant-agregar').addEventListener('click', () => {
+  // el siguiente propone un mes después del último
+  const ultimas = [...$('#ant-filas').querySelectorAll('[name=af_fecha]')].map((x) => x.value).filter(Boolean).sort();
+  const base = ultimas.length ? deISO(ultimas[ultimas.length - 1]) : hoy();
+  const sig = sumarMeses(new Date(base.getFullYear(), base.getMonth(), 1), 1);
+  const ult = new Date(sig.getFullYear(), sig.getMonth() + 1, 0).getDate();
+  $('#ant-filas').insertAdjacentHTML('beforeend', filaAnticipada(iso(new Date(sig.getFullYear(), sig.getMonth(), Math.min(base.getDate(), ult)))));
+});
+$('#ant-cancelar').addEventListener('click', () => { dlgAnt.close(); ant = null; });
+
+$('#ant-guardar').addEventListener('click', async (e) => {
+  const boton = e.currentTarget, res = $('#ant-resultado'), c = ant.cuenta;
+  const filas = [...$('#ant-filas').querySelectorAll('.ant-fila')].map((fl) => ({
+    fecha: fl.querySelector('[name=af_fecha]').value,
+    monto: parseMonto(fl.querySelector('[name=af_monto]').value),
+    usd: parseMonto(fl.querySelector('[name=af_usd]').value),
+  }));
+  if (filas.some((x) => !x.fecha)) { res.textContent = 'Completá la fecha de cada vencimiento.'; return; }
+  const meses = filas.map((x) => x.fecha.slice(0, 7));
+  if (new Set(meses).size !== meses.length) { res.textContent = 'Hay dos vencimientos en el mismo mes: una cuenta tiene uno por mes.'; return; }
+  boton.disabled = true;
+  const hechos = [];
+  try {
+    for (const x of filas) {
+      res.textContent = `Guardando ${MESES[Number(x.fecha.slice(5, 7)) - 1]}…`;
+      const periodo = `${x.fecha.slice(0, 7)}-01`;
+      const ex = await sb.from('vencimientos').select(SEL_VENC).eq('cuenta_id', c.id).eq('periodo', periodo).maybeSingle();
+      if (ex.error) throw ex.error;
+      let v;
+      if (ex.data) {   // el mes ya existe: se completa
+        const cambios = { fecha_vencimiento: x.fecha };
+        if (x.monto != null) Object.assign(cambios, { monto: x.monto, monto_exacto: true });
+        if (x.usd != null) cambios.monto_usd = x.usd;
+        const u = await sb.from('vencimientos').update(cambios).eq('id', ex.data.id).select(SEL_VENC).single();
+        if (u.error) throw u.error;
+        v = u.data;
+      } else {
+        const d = deISO(periodo);
+        const k = c.cuotas && c.cuota_desde ? (d.getFullYear() - deISO(c.cuota_desde).getFullYear()) * 12 + d.getMonth() - deISO(c.cuota_desde).getMonth() : null;
+        const ins = await sb.from('vencimientos').insert({
+          cuenta_id: c.id, periodo, fecha_vencimiento: x.fecha, estado: 'pendiente', origen: 'adelantado',
+          monto: x.monto ?? c.monto_estimado, monto_usd: x.usd ?? c.monto_estimado_usd, monto_exacto: x.monto != null,
+          cuota_numero: k != null && k >= 0 && k < c.cuotas ? k + 1 : null,
+        }).select(SEL_VENC).single();
+        if (ins.error) throw ins.error;
+        v = ins.data;
+      }
+      // La factura se adjunta a cada mes (una copia por mes: si se borra uno, el otro la conserva)
+      const zona = document.createElement('div');
+      zona.hidden = true; document.body.append(zona);
+      try {
+        renderAdjuntos(zona, v);
+        const archivos = ant.items.filter((i) => typeof i !== 'string'), enlaces = ant.items.filter((i) => typeof i === 'string');
+        if (archivos.length) await subirAdjuntos(zona, 'factura', archivos);
+        if (enlaces.length) { zona.querySelector('[data-enlace="factura"]').value = enlaces.join(' '); await agregarEnlace(zona, 'factura'); }
+      } finally { zona.remove(); }
+      hechos.push(`${MESES[Number(x.fecha.slice(5, 7)) - 1]} ${x.fecha.slice(0, 4)}`);
+    }
+  } catch (err) {
+    boton.disabled = false;
+    res.textContent = `No se pudo guardar${hechos.length ? ` (quedaron cargados: ${hechos.join(', ')})` : ''}: ${err.message || err}`;
+    return;
+  }
+  boton.disabled = false;
+  const fin = ant.alGuardar;
+  dlgAnt.close(); ant = null;
+  toast(`Factura cargada en ${hechos.join(' y ')}`);
+  if (fin) await fin();
+  await cargarMes();
+});
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

@@ -930,3 +930,9 @@ begin
   get diagnostics v_n = row_count;
   return v_n;
 end $$;
+
+-- 17. Factura anticipada: vencimientos creados antes de que se genere su mes (origen 'adelantado').
+--     ajustar_frecuencia solo borra origen 'auto', así que estos no se pierden al cambiar la frecuencia.
+alter table public.vencimientos drop constraint if exists vencimientos_origen_check;
+alter table public.vencimientos add constraint vencimientos_origen_check
+  check (origen = any (array['auto','manual','email','drive','compartido','adelantado']));

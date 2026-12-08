@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=42">
+  <link rel="stylesheet" href="styles.css?v=43">
 </head>
 <body>
 
@@ -219,6 +219,7 @@
       <label>Email de facturación (alias) <input name="alias_email" type="email" autocomplete="off" placeholder="opcional"></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
       <label class="check"><input name="activa" type="checkbox" checked> Activa (se genera cuando le toca)</label>
+      <button class="btn btn-anticipada" value="anticipada" id="cuenta-anticipada" formnovalidate>📄 Cargar factura anticipada (meses próximos)</button>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
         <button class="btn primario" value="ok">Guardar</button>
@@ -394,6 +395,7 @@
       </div>
       <label class="check" id="comp-pagado-fila"><input type="checkbox" name="pagado"> Marcarlo como pagado hoy</label>
       <p class="ayuda-dlg" id="comp-resultado" aria-live="polite"></p>
+      <button type="button" class="btn-link" id="comp-a-anticipada">¿Es la factura de un mes que todavía no está? Cargarla como factura anticipada →</button>
       <div class="botones">
         <button class="btn primario" type="button" id="comp-adjuntar">Adjuntar</button>
         <button class="btn" type="button" id="comp-cancelar">Cancelar</button>
@@ -410,6 +412,30 @@
       <div class="botones">
         <button class="btn primario" value="ok">Marcar pagado</button>
         <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-anticipada">
+    <form method="dialog" id="form-anticipada">
+      <h2 id="ant-titulo">Factura anticipada</h2>
+      <p class="ayuda-dlg">Para una factura que llegó antes de tiempo. Se crea ya el vencimiento de cada mes indicado, con la fecha y el monto exactos y la factura adjunta. Si ese mes ya está generado, se completa el que existe.</p>
+      <div class="adj-bloque" id="ant-zona">
+        <div class="adj-cab"><span>Factura</span>
+          <span class="adj-botones">
+            <button type="button" class="btn chico" id="ant-pegar">📋 Pegar</button>
+            <label class="btn chico adj-elegir">+ Adjuntar<input type="file" multiple id="ant-archivo" hidden></label>
+          </span></div>
+        <div id="ant-archivos"></div>
+        <div class="adj-soltar">Arrastrá el PDF acá o tocá “+ Adjuntar” · PDF, JPG, PNG o TXT</div>
+      </div>
+      <div class="comp-elegir-tit">Vencimientos de esta factura</div>
+      <div id="ant-filas"></div>
+      <button type="button" class="btn chico" id="ant-agregar">+ Otro vencimiento</button>
+      <p class="ayuda-dlg" id="ant-resultado" aria-live="polite"></p>
+      <div class="botones">
+        <button class="btn primario" type="button" id="ant-guardar">Guardar</button>
+        <button class="btn" type="button" id="ant-cancelar">Cancelar</button>
       </div>
     </form>
   </dialog>
@@ -438,6 +464,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=42"></script>
+  <script type="module" src="app.js?v=43"></script>
 </body>
 </html>
