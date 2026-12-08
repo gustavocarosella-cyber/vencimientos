@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '45'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '46'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -257,7 +257,7 @@ async function entrar() {
   if (r1.error) fallo(r1.error, 'generar el mes');
   const r2 = await sb.rpc('actualizar_debitos');
   if (r2.error) fallo(r2.error, 'actualizar débitos');
-  await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas()]);
+  await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas(), cargarAdheridos()]);
   await cargarMes();
   refrescarSuscripcion();
   recordarEspacio();
@@ -333,6 +333,7 @@ function itemVenc(v, flechas = '') {
       <div class="info">
         <div class="nombre">${resaltar(c.nombre)}${chips.join('')}</div>
         <div class="sub">${esc(sub)}</div>
+        ${incluyeEnMes(v)}
       </div>
       <div class="monto ${m.clase}" ${est ? 'title="Monto estimado: falta cargar el exacto"' : ''}>${m.html}${est ? '<span class="etq-estimado">≈ estimado</span>' : ''}</div>
       ${flechas || `<button class="pagar ${hecho ? 'hecho' : ''}" data-pagar="${v.id}" aria-label="${hecho ? 'Deshacer pago' : 'Marcar pagado'}">${hecho ? '✓' : 'Pagar'}</button>`}
@@ -924,7 +925,7 @@ function actualizarTitulo() {
   const t = estado.tab || 'mes';
   $('#titulo-mes').textContent = t === 'mes'
     ? `${MESES[estado.periodo.getMonth()]} ${estado.periodo.getFullYear()}`
-    : { cuentas: 'Cuentas', liquidez: 'Liquidez' }[t];
+    : { cuentas: 'Cuentas', liquidez: 'Liquidez', adheridos: 'Débitos adheridos' }[t];
   document.body.dataset.tab = t;
 }
 
@@ -1080,8 +1081,8 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-exportar]');
   if (!b) return;
   cerrarMenu();
-  const lista = b.dataset.exportar === 'actual' ? { mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos' }[estado.tab] : b.dataset.exportar;
-  const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos }[lista]();
+  const lista = b.dataset.exportar === 'actual' ? listaActual() : b.dataset.exportar;
+  const tabla = { mes: tablaMes, cuentas: tablaCuentas, saldos: tablaSaldos, adheridos: tablaAdheridos }[lista]();
   if (!tabla.filas.length) return toast('No hay nada para descargar en esta lista');
   const botones = document.querySelectorAll('[data-exportar]');
   botones.forEach((x) => (x.disabled = true));
@@ -1138,8 +1139,8 @@ document.body.classList.toggle('plegado', leerPref('plegado', '0') === '1');
 // ---------------------------------------------------------------- menú ⋮
 const menu = $('#menu'), btnMenu = $('#btn-menu');
 const NIVELES_LETRA = [0.85, 0.92, 1, 1.08, 1.16, 1.25];
-const NOMBRE_TAB = { mes: 'este mes', cuentas: 'las cuentas', liquidez: 'la liquidez' };
-const listaActual = () => ({ mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos' }[estado.tab]);
+const NOMBRE_TAB = { mes: 'este mes', cuentas: 'las cuentas', liquidez: 'la liquidez', adheridos: 'los débitos adheridos' };
+const listaActual = () => ({ mes: 'mes', cuentas: 'cuentas', liquidez: 'saldos', adheridos: 'adheridos' }[estado.tab]);
 
 function letraActual() { const z = parseFloat(leerPref('letra', '1')) || 1; return NIVELES_LETRA.includes(z) ? z : 1; }
 function ponerLetra(z) {
@@ -1151,8 +1152,8 @@ function ponerLetra(z) {
 
 function abrirMenu() {
   const lista = listaActual(), actual = estado.orden[lista];
-  let html = '<div class="titulo-sec">Ordenar</div>' + OPCIONES_ORDEN[lista].map(([v, t]) =>
-    `<button class="opcion ${actual === v ? 'elegida' : ''}" role="menuitemradio" aria-checked="${actual === v}" data-menu-orden="${v}"><span class="marca">${actual === v ? '✓' : ''}</span>${t}</button>`).join('');
+  let html = OPCIONES_ORDEN[lista] ? '<div class="titulo-sec">Ordenar</div>' + OPCIONES_ORDEN[lista].map(([v, t]) =>
+    `<button class="opcion ${actual === v ? 'elegida' : ''}" role="menuitemradio" aria-checked="${actual === v}" data-menu-orden="${v}"><span class="marca">${actual === v ? '✓' : ''}</span>${t}</button>`).join('') : '';
   if (lista === 'mes' || lista === 'cuentas') {
     html += '<hr><div class="titulo-sec">Agrupar por</div>' + OPCIONES_AGRUPAR[lista].map(([v, t]) => {
       const sel = estado.agrupar[lista] === v;
@@ -1168,7 +1169,7 @@ function abrirMenu() {
       html += `<button class="opcion ${on ? 'elegida' : ''}" role="menuitemcheckbox" aria-checked="${on}" data-menu-sinexacto><span class="marca">${on ? '✓' : '≈'}</span>Falta monto exacto (${cant})</button>`;
     }
   }
-  html += `<hr><div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
+  html += `${html ? '<hr>' : ''}<div class="titulo-sec">Descargar ${NOMBRE_TAB[estado.tab]}</div>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="xlsx"><span class="marca">⬇</span>Excel</button>
     <button class="opcion" role="menuitem" data-exportar="actual" data-formato="pdf"><span class="marca">⬇</span>PDF</button>
     <hr><div class="titulo-sec">Configuración</div>
@@ -1543,9 +1544,10 @@ function textoBuscable(x) {
   if (x.fecha_vencimiento) // vencimiento
     return [x.cuentas?.nombre ?? x.nombre, x.cuentas?.categoria ?? x.categoria, x.cuentas?.medio_pago ?? x.medio_pago, x.notas];
   if ('dia_vencimiento' in x) return [x.nombre, x.categoria, x.medio_pago, x.notas, x.alias_email, textoFrecuencia(x)]; // cuenta
+  if ('tarjeta_id' in x) return [x.nombre, x.categoria, x.notas, estado.tarjetas.find((t) => t.id === x.tarjeta_id)?.nombre]; // débito adherido
   return [x.nombre]; // saldo: solo por nombre
 }
-const montosDe = (x) => [x.monto, x.monto_usd, x.monto_estimado, x.monto_estimado_usd, x.saldo].filter((n) => n != null);
+const montosDe = (x) => [x.monto, x.monto_usd, x.monto_estimado, x.monto_estimado_usd, x.saldo].filter((n) => n != null && n !== '');
 
 // Todas las palabras tienen que aparecer; un número busca también en los montos (45000, 45.000 y 45.000,50 coinciden)
 function coincide(x, q) {
@@ -1568,14 +1570,14 @@ function cerrarBuscador() {
   barraBusqueda.hidden = true;
   btnBuscar.setAttribute('aria-expanded', 'false');
   campoBuscar.value = '';
-  if (estado.busqueda) { estado.busqueda = ''; renderMes(); renderCuentas(); renderSaldos(); }
+  if (estado.busqueda) { estado.busqueda = ''; renderMes(); renderCuentas(); renderSaldos(); renderAdheridos(); }
 }
 btnBuscar.addEventListener('click', () => (barraBusqueda.hidden ? abrirBuscador() : cerrarBuscador()));
 $('#buscar-cerrar').addEventListener('click', cerrarBuscador);
 let esperaBusqueda;
 campoBuscar.addEventListener('input', () => {
   clearTimeout(esperaBusqueda);
-  esperaBusqueda = setTimeout(() => { estado.busqueda = campoBuscar.value; renderMes(); renderCuentas(); renderSaldos(); }, 150);
+  esperaBusqueda = setTimeout(() => { estado.busqueda = campoBuscar.value; renderMes(); renderCuentas(); renderSaldos(); renderAdheridos(); }, 150);
 });
 campoBuscar.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') cerrarBuscador();
@@ -1643,6 +1645,7 @@ const ACCIONES_FAB = {
   mes: ['Pago único', () => editarSuelto(null)],
   cuentas: ['Nueva cuenta', () => editarCuenta(null)],
   liquidez: ['Nuevo saldo', () => editarSaldo(null)],
+  adheridos: ['Débito adherido', () => editarAdherido(null)],
 };
 function actualizarFab() {
   const [texto] = ACCIONES_FAB[estado.tab];
@@ -2523,6 +2526,204 @@ $('#ant-guardar').addEventListener('click', async (e) => {
   if (fin) await fin();
   await cargarMes();
 });
+
+// ---------------------------------------------------------------- débitos adheridos a tarjetas
+// Solo organización: qué servicios se debitan de cada tarjeta. No toca Cuentas, Mes ni Liquidez
+// (lo que se paga es el resumen de la tarjeta). En Mes se muestra una línea informativa.
+estado.tarjetas = [];
+estado.adheridos = [];
+async function cargarAdheridos() {
+  const [t, a] = await Promise.all([
+    sb.from('tarjetas').select('*').order('nombre'),
+    sb.from('adheridos').select('*').order('nombre'),
+  ]);
+  if (t.error || a.error) return fallo(t.error || a.error, 'cargar los débitos adheridos');
+  estado.tarjetas = t.data; estado.adheridos = a.data;
+  renderAdheridos();
+  if (estado.vencimientos) renderMes();
+}
+// Lo que se cobra en un mes dado (1-12): los mensuales y los anuales de ese mes
+const cobraEnMes = (a, mes) => a.activo && (a.frecuencia === 'mensual' || a.mes_cobro === mes);
+function totalAdheridos(lista) {
+  const s = (m) => redondear(lista.filter((a) => a.moneda === m).reduce((x, a) => x + (Number(a.monto) || 0), 0));
+  return { ars: s('ARS'), usd: s('USD'), n: lista.length };
+}
+const textoTotal = (t) => [t.ars ? pesos.format(t.ars) : '', t.usd ? fmtUSD(t.usd) : ''].filter(Boolean).join(' + ') || '$ 0';
+// Línea para el vencimiento de la tarjeta en Mes
+function incluyeEnMes(v) {
+  if (!v.cuenta_id) return '';
+  const tj = estado.tarjetas.filter((t) => t.cuenta_id === v.cuenta_id);
+  if (!tj.length) return '';
+  const mes = deISO(v.periodo).getMonth() + 1;
+  const lista = estado.adheridos.filter((a) => tj.some((t) => t.id === a.tarjeta_id) && cobraEnMes(a, mes));
+  if (!lista.length) return '';
+  return `<div class="incluye">Incluye ${lista.length} débito${lista.length === 1 ? '' : 's'} automático${lista.length === 1 ? '' : 's'} ≈ ${textoTotal(totalAdheridos(lista))}</div>`;
+}
+// Vencimiento del plástico: 'vencida', 'pronto' (≤ 60 días) o ''
+function estadoPlastico(t) {
+  if (!t.vence_mes || !t.vence_anio) return '';
+  const fin = new Date(t.vence_anio, t.vence_mes, 0), dias = Math.round((fin - hoy()) / 86400000);
+  return dias < 0 ? 'vencida' : dias <= 60 ? 'pronto' : '';
+}
+const MES_CORTO_A = (m) => MES_CORTO[m - 1];
+function textoCobro(a) {
+  if (a.frecuencia === 'mensual') return 'mensual';
+  return `anual · ${a.dia_cobro ? `${a.dia_cobro} de ` : ''}${MESES[(a.mes_cobro || 1) - 1].toLowerCase()}`;
+}
+
+function renderAdheridos() {
+  const lista = $('#lista-adheridos');
+  if (!lista) return;
+  const activos = estado.adheridos.filter((a) => a.activo);
+  const mesHoy = hoy().getMonth() + 1;
+  const tMes = totalAdheridos(activos.filter((a) => a.frecuencia === 'mensual'));
+  const tEste = totalAdheridos(activos.filter((a) => cobraEnMes(a, mesHoy)));
+  $('#resumen-adheridos').innerHTML = estado.tarjetas.length
+    ? datoHTML('Por mes (mensuales)', tMes.ars, tMes.usd, `${tMes.n} débito${tMes.n === 1 ? '' : 's'} · ${estado.tarjetas.length} tarjeta${estado.tarjetas.length === 1 ? '' : 's'}`)
+      + datoHTML(`En ${MESES[mesHoy - 1].toLowerCase()} (con anuales)`, tEste.ars, tEste.usd, `${tEste.n} débito${tEste.n === 1 ? '' : 's'}`)
+    : '';
+  if (!estado.tarjetas.length) {
+    lista.innerHTML = '<div class="vacio"><p>Agregá tus tarjetas de crédito y después anotá en cada una los servicios que tenés adheridos al débito automático.</p></div>'
+      + '<button type="button" class="btn primario agregar-tarjeta" data-nueva-tarjeta>💳 + Agregar tarjeta</button>';
+    return;
+  }
+  const q = estado.busqueda;
+  const html = [...estado.tarjetas].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((t) => {
+    const suyos = estado.adheridos.filter((a) => a.tarjeta_id === t.id)
+      .filter((a) => !q || coincide(a, q) || coincide({ nombre: t.nombre }, q))
+      .sort((a, b) => (b.activo - a.activo) || a.nombre.localeCompare(b.nombre));
+    if (q && !suyos.length && !coincide({ nombre: t.nombre }, q)) return '';
+    const tot = totalAdheridos(suyos.filter((a) => a.activo && a.frecuencia === 'mensual'));
+    const pl = estadoPlastico(t);
+    const cuenta = estado.cuentas.find((c) => c.id === t.cuenta_id);
+    return `<div class="tarjeta-bloque">
+      <div class="tarjeta-cab" data-tarjeta="${t.id}">
+        <div class="tarjeta-nom">💳 ${resaltar(t.nombre)}${t.ultimos4 ? ` <small>···· ${esc(t.ultimos4)}</small>` : ''}
+          ${pl === 'vencida' ? '<span class="chip rojo">plástico vencido</span>' : pl === 'pronto' ? `<span class="chip ambar">vence ${MES_CORTO_A(t.vence_mes)} ${t.vence_anio}</span>` : ''}</div>
+        <div class="sub">${[t.vence_mes ? `Vence ${String(t.vence_mes).padStart(2, '0')}/${t.vence_anio}` : '', cuenta ? `Se paga en “${esc(cuenta.nombre)}”` : '', `por mes ≈ ${textoTotal(tot)}`].filter(Boolean).join(' · ')}</div>
+      </div>
+      ${suyos.map((a) => `
+        <div class="item adherido ${a.activo ? '' : 'inactiva'}" data-adherido="${a.id}">
+          <div class="info">
+            <div class="nombre">${resaltar(a.nombre)}${a.activo ? '' : '<span class="chip">de baja</span>'}${a.frecuencia === 'anual' ? '<span class="chip frec">anual</span>' : ''}</div>
+            <div class="sub">${esc([a.categoria, textoCobro(a), a.notas].filter(Boolean).join(' · '))}</div>
+          </div>
+          <div class="monto">${a.monto != null ? (a.moneda === 'USD' ? fmtUSD(a.monto) : pesos.format(a.monto)) : '—'}</div>
+        </div>`).join('') || '<p class="ayuda-dlg" style="padding:4px 12px">Sin débitos adheridos todavía.</p>'}
+      <button type="button" class="btn chico agregar-adh" data-nuevo-adh="${t.id}">+ Agregar débito a ${esc(t.nombre)}</button>
+    </div>`;
+  }).join('');
+  lista.innerHTML = (html || '<div class="vacio"><p>Ningún débito coincide con la búsqueda.</p></div>')
+    + '<button type="button" class="btn agregar-tarjeta" data-nueva-tarjeta>💳 + Agregar otra tarjeta</button>';
+}
+
+$('#lista-adheridos').addEventListener('click', (e) => {
+  if (e.target.closest('[data-nueva-tarjeta]')) return editarTarjeta(null);
+  const n = e.target.closest('[data-nuevo-adh]');
+  if (n) return editarAdherido(null, n.dataset.nuevoAdh);
+  const t = e.target.closest('[data-tarjeta]');
+  if (t) return editarTarjeta(estado.tarjetas.find((x) => x.id === t.dataset.tarjeta));
+  const a = e.target.closest('[data-adherido]');
+  if (a) return editarAdherido(estado.adheridos.find((x) => x.id === a.dataset.adherido));
+});
+$('#btn-nueva-tarjeta').addEventListener('click', () => editarTarjeta(null));
+$('#btn-nuevo-adherido').addEventListener('click', () => editarAdherido(null));
+
+async function editarTarjeta(t) {
+  const dlg = $('#dlg-tarjeta'), f = $('#form-tarjeta');
+  f.reset();
+  $('#tarjeta-titulo').textContent = t ? 'Editar tarjeta' : 'Nueva tarjeta';
+  $('#tarjeta-borrar').hidden = !t;
+  f.cuenta_id.innerHTML = '<option value="">— Ninguna —</option>' + [...estado.cuentas].sort((a, b) => a.nombre.localeCompare(b.nombre))
+    .map((c) => `<option value="${c.id}">${esc(c.nombre)}${c.activa ? '' : ' (inactiva)'}</option>`).join('');
+  if (t) {
+    f.nombre.value = t.nombre; f.ultimos4.value = t.ultimos4 ?? ''; f.notas.value = t.notas ?? '';
+    f.cuenta_id.value = t.cuenta_id ?? '';
+    f.vence.value = t.vence_anio ? `${t.vence_anio}-${String(t.vence_mes).padStart(2, '0')}` : '';
+  }
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    const n = estado.adheridos.filter((a) => a.tarjeta_id === t.id).length;
+    if (!confirm(`¿Eliminar la tarjeta "${t.nombre}"${n ? ` y sus ${n} débitos adheridos anotados` : ''}?`)) return;
+    const { error } = await sb.from('tarjetas').delete().eq('id', t.id);
+    if (error) return fallo(error, 'eliminar');
+    return cargarAdheridos();
+  }
+  if (r !== 'ok') return;
+  const [va, vm] = f.vence.value ? f.vence.value.split('-').map(Number) : [null, null];
+  const datos = {
+    nombre: f.nombre.value.trim(), ultimos4: f.ultimos4.value.trim() || null,
+    cuenta_id: f.cuenta_id.value || null, vence_anio: va, vence_mes: vm, notas: f.notas.value.trim() || null,
+  };
+  // si cambia el vencimiento del plástico, se vuelve a avisar para el nuevo
+  if (t && (t.vence_anio !== va || t.vence_mes !== vm)) datos.aviso_vto = null;
+  const { error } = t ? await sb.from('tarjetas').update(datos).eq('id', t.id) : await sb.from('tarjetas').insert(datos);
+  if (error) return fallo(error);
+  toast(t ? 'Tarjeta actualizada' : 'Tarjeta agregada');
+  await cargarAdheridos();
+}
+
+async function editarAdherido(a, tarjetaId = null) {
+  if (!estado.tarjetas.length) { toast('Primero agregá una tarjeta'); return editarTarjeta(null); }
+  const dlg = $('#dlg-adherido'), f = $('#form-adherido');
+  f.reset();
+  $('#adherido-titulo').textContent = a ? 'Editar débito adherido' : 'Nuevo débito adherido';
+  $('#adherido-borrar').hidden = !a;
+  f.tarjeta_id.innerHTML = [...estado.tarjetas].sort((x, y) => x.nombre.localeCompare(y.nombre))
+    .map((t) => `<option value="${t.id}">${esc(t.nombre)}${t.ultimos4 ? ` ···· ${esc(t.ultimos4)}` : ''}</option>`).join('');
+  f.mes_cobro.innerHTML = MESES.map((m, i) => `<option value="${i + 1}">${m.toLowerCase()}</option>`).join('');
+  llenarSelect(f.categoria, 'categorias', a?.categoria ?? '');
+  f.tarjeta_id.value = a?.tarjeta_id ?? tarjetaId ?? f.tarjeta_id.value;
+  if (a) {
+    f.nombre.value = a.nombre; f.monto.value = montoTexto(a.monto); f.moneda.value = a.moneda;
+    f.frecuencia.value = a.frecuencia; f.mes_cobro.value = String(a.mes_cobro || 1); f.dia_cobro.value = a.dia_cobro ?? '';
+    f.alta.value = a.alta ?? ''; f.notas.value = a.notas ?? ''; f.activo.checked = a.activo;
+  } else f.mes_cobro.value = String(hoy().getMonth() + 1);
+  const verCobro = () => { $('#adh-cobro-fila').hidden = f.frecuencia.value !== 'anual'; };
+  f.frecuencia.onchange = verCobro; verCobro();
+  const r = await abrirDialogo(dlg);
+  if (r === 'borrar') {
+    if (!confirm(`¿Eliminar "${a.nombre}"?\n(Si lo diste de baja y querés conservarlo anotado, mejor destildá "Activo".)`)) return;
+    const { error } = await sb.from('adheridos').delete().eq('id', a.id);
+    if (error) return fallo(error, 'eliminar');
+    return cargarAdheridos();
+  }
+  if (r !== 'ok') return;
+  const anual = f.frecuencia.value === 'anual';
+  const datos = {
+    tarjeta_id: f.tarjeta_id.value, nombre: f.nombre.value.trim(), categoria: f.categoria.value || null,
+    monto: parseMonto(f.monto.value), moneda: f.moneda.value, frecuencia: f.frecuencia.value,
+    mes_cobro: anual ? Number(f.mes_cobro.value) : null, dia_cobro: anual && f.dia_cobro.value ? Number(f.dia_cobro.value) : null,
+    alta: f.alta.value || null, notas: f.notas.value.trim() || null, activo: f.activo.checked,
+  };
+  const { error } = a ? await sb.from('adheridos').update(datos).eq('id', a.id) : await sb.from('adheridos').insert(datos);
+  if (error) return fallo(error);
+  toast(a && a.tarjeta_id !== datos.tarjeta_id ? `Pasado a ${estado.tarjetas.find((t) => t.id === datos.tarjeta_id)?.nombre}` : a ? 'Débito actualizado' : 'Débito agregado');
+  await cargarAdheridos();
+}
+
+function tablaAdheridos() {
+  const tj = new Map(estado.tarjetas.map((t) => [t.id, t]));
+  const vista = [...estado.adheridos].filter((a) => !estado.busqueda || coincide(a, estado.busqueda))
+    .sort((a, b) => (tj.get(a.tarjeta_id)?.nombre ?? '').localeCompare(tj.get(b.tarjeta_id)?.nombre ?? '') || a.nombre.localeCompare(b.nombre));
+  const act = vista.filter((a) => a.activo && a.frecuencia === 'mensual'), t = totalAdheridos(act);
+  return {
+    titulo: 'Débitos adheridos a tarjetas', subtitulo: `${vista.length} débitos · ${estado.tarjetas.length} tarjetas · al ${iso(hoy()).split('-').reverse().join('/')}`,
+    archivo: `Vencimientos GLC - Debitos adheridos ${iso(hoy())}`, hoja: 'Adheridos', horizontal: false,
+    resumenNum: [{ etiqueta: 'Por mes (mensuales activos)', ars: t.ars, usd: t.usd }],
+    marcas: vista.map((a) => (a.activo ? null : 'hecho')),
+    resumen: [['Por mes (mensuales activos)', totalesTexto(t.ars, t.usd)]],
+    columnas: [
+      { titulo: 'Tarjeta', tipo: 'texto', ancho: 22 }, { titulo: 'Servicio', tipo: 'texto', ancho: 26 },
+      { titulo: 'Categoría', tipo: 'texto', ancho: 16 }, { titulo: 'Se cobra', tipo: 'texto', ancho: 18 },
+      { titulo: 'Monto $', tipo: 'pesos', ancho: 16 }, { titulo: 'Monto US$', tipo: 'usd', ancho: 13 },
+      { titulo: 'Activo', tipo: 'sino', ancho: 9 }, { titulo: 'Notas', tipo: 'texto', ancho: 24 },
+    ],
+    filas: vista.map((a) => [tj.get(a.tarjeta_id)?.nombre ?? '', a.nombre, a.categoria ?? '', textoCobro(a),
+      a.moneda === 'ARS' ? num(a.monto) : null, a.moneda === 'USD' ? num(a.monto) : null, siNo(a.activo), a.notas ?? '']),
+    totales: [['Por mes (mensuales activos)', null, null, null, t.ars, t.usd, null, null]],
+  };
+}
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

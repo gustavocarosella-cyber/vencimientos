@@ -1,7 +1,7 @@
 // Service worker: la app abre aunque no haya señal (muestra la última versión guardada).
 // Siempre pide la versión más nueva al servidor (sin usar la memoria del navegador),
 // así nunca queda una mezcla de archivos viejos y nuevos.
-const CACHE = 'vencimientos-v45';
+const CACHE = 'vencimientos-v46';
 const ARCHIVOS = ['./', './index.html', './styles.css', './app.js', './config.js', './manifest.json', './icons/icon-192.png'];
 
 self.addEventListener('install', (e) => {

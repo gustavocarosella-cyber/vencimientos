@@ -292,7 +292,7 @@ body.plegado #btn-plegar svg { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { #titulo-mes.desde-der, #titulo-mes.desde-izq { animation: none; } }
 
 /* En Cuentas y Liquidez la barra muestra el nombre de la pestaña: sin flechas de mes (se guarda su lugar para centrar el título) */
-body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [data-mes] { visibility: hidden; }
+body[data-tab="cuentas"] .barra [data-mes], body[data-tab="liquidez"] .barra [data-mes], body[data-tab="adheridos"] .barra [data-mes] { visibility: hidden; }
 
 /* Opciones del menú que solo aplican al celular */
 @media (min-width: 701px) { .menu .solo-cel-bloque { display: none; } }
@@ -460,3 +460,19 @@ dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 .adj-bloque { grid-template-columns: minmax(0, 1fr); } .adj-bloque > * { min-width: 0; }
 .cuenta-futuros { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 10px; font-size: 13.5px; }
 .cuenta-futuros .futuro small { color: var(--gris); }
+
+/* Débitos adheridos */
+.pestanas button span { white-space: nowrap; }
+@media (max-width: 420px) { .pestanas { gap: 3px; padding-left: 4px; padding-right: 4px; } .pestanas button span { font-size: 11px; letter-spacing: -.01em; } }
+.tarjeta-bloque { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: 14px; padding: 4px 0 10px; margin-bottom: 14px; overflow: hidden; }
+.tarjeta-cab { padding: 10px 14px 8px; cursor: pointer; border-bottom: 1px solid var(--borde); }
+.tarjeta-cab:hover { background: var(--fondo); }
+.tarjeta-nom { font-weight: 700; font-size: 16px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tarjeta-nom small { font-weight: 500; color: var(--gris); }
+.tarjeta-cab .sub { font-size: 13px; color: var(--gris); margin-top: 2px; }
+.tarjeta-bloque .item.adherido { border: 0; border-bottom: 1px solid var(--borde); border-radius: 0; margin: 0; box-shadow: none; }
+.tarjeta-bloque .agregar-adh { margin: 10px 12px 0; }
+.incluye { font-size: 12px; color: var(--azul); margin-top: 2px; }
+:root[data-tema="oscuro"] .incluye { color: #9cc3ff; }
+#adh-cobro-fila .fila-mini { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 6px; }
+.agregar-tarjeta { display: block; margin: 4px auto 8px; }

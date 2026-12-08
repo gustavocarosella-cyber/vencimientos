@@ -936,3 +936,44 @@ end $$;
 alter table public.vencimientos drop constraint if exists vencimientos_origen_check;
 alter table public.vencimientos add constraint vencimientos_origen_check
   check (origen = any (array['auto','manual','email','drive','compartido','adelantado']));
+
+-- 18. Pestaña "Deb. adheridos": tarjetas y servicios adheridos a su débito automático (solo organización).
+--     De la tarjeta se guardan solo los últimos 4 dígitos.
+create table if not exists public.tarjetas (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  nombre      text not null check (btrim(nombre) <> ''),
+  ultimos4    text check (ultimos4 is null or ultimos4 ~ '^[0-9]{4}$'),
+  cuenta_id   uuid references public.cuentas(id) on delete set null,
+  vence_mes   smallint check (vence_mes between 1 and 12),
+  vence_anio  smallint check (vence_anio between 2000 and 2100),
+  aviso_vto   text,
+  notas       text,
+  orden       integer,
+  creado_en   timestamptz not null default now()
+);
+create table if not exists public.adheridos (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  tarjeta_id  uuid not null references public.tarjetas(id) on delete cascade,
+  nombre      text not null check (btrim(nombre) <> ''),
+  categoria   text,
+  monto       numeric(14,2),
+  moneda      text not null default 'ARS' check (moneda in ('ARS','USD')),
+  frecuencia  text not null default 'mensual' check (frecuencia in ('mensual','anual')),
+  mes_cobro   smallint check (mes_cobro between 1 and 12),
+  dia_cobro   smallint check (dia_cobro between 1 and 31),
+  alta        date,
+  activo      boolean not null default true,
+  notas       text,
+  creado_en   timestamptz not null default now()
+);
+create index if not exists adheridos_tarjeta_idx on public.adheridos (tarjeta_id);
+alter table public.tarjetas enable row level security;
+alter table public.adheridos enable row level security;
+drop policy if exists "tarjetas_propias" on public.tarjetas;
+create policy "tarjetas_propias" on public.tarjetas for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "adheridos_propios" on public.adheridos;
+create policy "adheridos_propios" on public.adheridos for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.tarjetas, public.adheridos to authenticated;
+grant select, update on public.tarjetas, public.adheridos to service_role;

@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=45">
+  <link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
 
@@ -129,6 +129,21 @@
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
       </section>
+
+      <!-- DÉBITOS ADHERIDOS A TARJETAS (solo organización: no cambia Cuentas, Mes ni Liquidez) -->
+      <section id="tab-adheridos" class="tab" hidden>
+        <div class="fijo">
+        <button class="compacto" data-plegar aria-label="Mostrar totales y opciones"></button>
+        <div class="resumen dos" id="resumen-adheridos"></div>
+        <div class="acciones">
+          <span class="flex"></span>
+          <button class="btn" id="btn-nueva-tarjeta">+ Tarjeta</button>
+          <button class="btn primario solo-pc" id="btn-nuevo-adherido">+ Débito adherido</button>
+        </div>
+        </div>
+        <div id="lista-adheridos" class="lista"></div>
+        <p class="ayuda">Es una ayuda para recordar qué servicios se debitan de cada tarjeta. No cambia los vencimientos ni la liquidez: lo que pagás es el resumen de la tarjeta, que está en Cuentas.</p>
+      </section>
     </main>
 
     <button id="fab" class="fab" aria-label="Agregar"><span class="mas" aria-hidden="true">+</span><span class="fab-texto"></span></button>
@@ -137,6 +152,7 @@
       <button data-tab="mes" class="activa">📅<span>Mes</span></button>
       <button data-tab="cuentas">🧾<span>Cuentas</span></button>
       <button data-tab="liquidez">💰<span>Liquidez</span></button>
+      <button data-tab="adheridos">💳<span>Deb. adheridos</span></button>
     </nav>
   </div>
 
@@ -441,6 +457,52 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-tarjeta">
+    <form method="dialog" id="form-tarjeta">
+      <h2 id="tarjeta-titulo">Tarjeta</h2>
+      <label>Nombre <input name="nombre" required autocomplete="off" placeholder="Ej.: Visa Galicia"></label>
+      <div class="fila">
+        <label>Últimos 4 dígitos <input name="ultimos4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="opcional"></label>
+        <label>Vence el plástico <input name="vence" type="month"></label>
+      </div>
+      <p class="ayuda-dlg">Por seguridad, de la tarjeta se guardan solo los últimos 4 dígitos. Con el vencimiento del plástico, la app te avisa 30 días antes para que revises los débitos adheridos.</p>
+      <label>Cuenta de la tarjeta (en Cuentas) <select name="cuenta_id"></select></label>
+      <label>Notas <input name="notas" autocomplete="off"></label>
+      <div class="botones">
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" id="tarjeta-borrar" formnovalidate>Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-adherido">
+    <form method="dialog" id="form-adherido">
+      <h2 id="adherido-titulo">Débito adherido</h2>
+      <label>Tarjeta <select name="tarjeta_id" required></select></label>
+      <label>Servicio <input name="nombre" required autocomplete="off" placeholder="Ej.: Netflix, Personal, OSEP"></label>
+      <label>Categoría <select name="categoria" data-lista="categorias"></select></label>
+      <div class="fila">
+        <label>Monto aproximado <input name="monto" inputmode="decimal" autocomplete="off" placeholder="opcional"></label>
+        <label>Moneda <select name="moneda"><option value="ARS">$ pesos</option><option value="USD">US$ dólares</option></select></label>
+      </div>
+      <div class="fila">
+        <label>Se cobra <select name="frecuencia"><option value="mensual">Todos los meses</option><option value="anual">Una vez al año</option></select></label>
+        <label id="adh-cobro-fila">Cobra el <span class="fila-mini"><input name="dia_cobro" type="number" min="1" max="31" placeholder="día"><select name="mes_cobro"></select></span></label>
+      </div>
+      <label>Fecha de alta <input name="alta" type="date"></label>
+      <label>Notas <input name="notas" autocomplete="off"></label>
+      <label class="check"><input name="activo" type="checkbox" checked> Activo (destildalo si lo diste de baja)</label>
+      <div class="botones">
+        <button class="btn primario" value="ok">Guardar</button>
+        <button class="btn" value="cancelar" formnovalidate>Cancelar</button>
+        <span class="flex"></span>
+        <button class="btn peligro" value="borrar" id="adherido-borrar" formnovalidate>Eliminar</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -465,6 +527,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=45"></script>
+  <script type="module" src="app.js?v=46"></script>
 </body>
 </html>

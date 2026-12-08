@@ -2,7 +2,7 @@
 // Llamadas: desde el cron (header x-cron) o desde la app (Authorization: Bearer <jwt>).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
-import { armarAvisos, sumarDias, type Prefs, type Aviso } from './logica.ts';
+import { armarAvisos, armarAvisosTarjetas, sumarDias, type Prefs, type Aviso } from './logica.ts';
 
 const APP = 'https://gustavocarosella-cyber.github.io/vencimientos/';
 const TZ = 'America/Argentina/Mendoza';
@@ -80,22 +80,29 @@ async function revisar(userId: string, hoy: string, registrar: boolean) {
   if (hasta.slice(0, 7) !== hoy.slice(0, 7)) await db.rpc('generar_mes_para', { p_user: userId, p_periodo: hasta.slice(0, 7) + '-01' });
   await db.rpc('actualizar_debitos_para', { p_user: userId });
 
-  const [v, s, m] = await Promise.all([
+  const [v, s, m, tj, ad] = await Promise.all([
     db.from('vencimientos').select('id,fecha_vencimiento,monto,monto_usd,monto_exacto,estado,nombre,medio_pago,cuenta_id,cuentas(nombre,debito_automatico,medio_pago)')
       .eq('user_id', userId).in('estado', ['pendiente', 'a_revisar'])
       .gte('fecha_vencimiento', sumarDias(hoy, -90)).lte('fecha_vencimiento', sumarDias(hoy, Math.max(p.dias_antes, 6)))
       .order('fecha_vencimiento'),
     db.from('saldos').select('id,saldo,moneda,incluir_en_liquidez,nombre').eq('user_id', userId),
     db.from('medios_pago').select('nombre,saldo_id').eq('user_id', userId),
+    db.from('tarjetas').select('id,nombre,vence_mes,vence_anio,aviso_vto').eq('user_id', userId),
+    db.from('adheridos').select('tarjeta_id,nombre,monto,moneda,frecuencia,mes_cobro,dia_cobro,activo').eq('user_id', userId),
   ]);
   if (v.error) throw v.error;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const r = armarAvisos((v.data ?? []) as any, (s.data ?? []) as any, (m.data ?? []) as any, p, hoy, { forzarResumen: !registrar });
-  const env = await enviar(userId, r.avisos);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rt = armarAvisosTarjetas((tj.data ?? []) as any, (ad.data ?? []) as any, p, hoy);
+  const todos = [...r.avisos, ...rt.avisos];
+  const env = await enviar(userId, todos);
+  // el aviso del plástico se manda una sola vez (solo en la revisión diaria, no en "Revisar ahora")
+  if (registrar && env.enviados) for (const x of rt.marcar) await db.from('tarjetas').update({ aviso_vto: x.aviso_vto }).eq('id', x.id);
   const cambios: Record<string, unknown> = { user_id: userId, liquidez_ok: r.liquidezOk };
   if (registrar) { cambios.ultimo_envio = hoy; if (r.resumen) cambios.ultimo_resumen = hoy; }
   await db.from('avisos_preferencias').upsert(cambios, { onConflict: 'user_id' });
-  return { avisos: r.avisos.length, ...env, titulos: r.avisos.map((a) => a.title) };
+  return { avisos: todos.length, ...env, titulos: todos.map((a) => a.title) };
 }
 
 Deno.serve(async (req) => {

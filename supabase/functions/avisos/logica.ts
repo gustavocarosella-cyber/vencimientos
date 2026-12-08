@@ -142,3 +142,50 @@ export function armarAvisos(vencs: Venc[], saldos: Saldo[], medios: Medio[], pre
   }
   return { avisos, resumen, liquidezOk };
 }
+
+// ---- Débitos adheridos a tarjetas (pestaña "Deb. adheridos")
+export type Tarjeta = { id: string; nombre: string; vence_mes: number | null; vence_anio: number | null; aviso_vto: string | null };
+export type Adherido = { tarjeta_id: string; nombre: string; monto: number | null; moneda: string; frecuencia: string;
+  mes_cobro: number | null; dia_cobro: number | null; activo: boolean };
+const NOMBRE_MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** Avisos por tarjetas: el plástico que vence en ≤ 30 días (una sola vez por vencimiento) y los
+ *  cobros anuales que caen dentro de prefs.dias_antes. Devuelve también qué tarjetas marcar como avisadas. */
+export function armarAvisosTarjetas(tarjetas: Tarjeta[], adheridos: Adherido[], prefs: { dias_antes: number }, hoy: string) {
+  const avisos: Aviso[] = [];
+  const marcar: { id: string; aviso_vto: string }[] = [];
+  for (const t of tarjetas) {
+    if (!t.vence_mes || !t.vence_anio) continue;
+    const clave = `${t.vence_anio}-${String(t.vence_mes).padStart(2, '0')}`;
+    if (t.aviso_vto === clave) continue;
+    const primero = `${clave}-01`;
+    const dias = Math.round((Date.parse(primero) - Date.parse(hoy)) / 86400000);
+    if (dias > 30) continue;
+    const suyos = adheridos.filter((a) => a.tarjeta_id === t.id && a.activo);
+    const n = suyos.length;
+    avisos.push({
+      title: dias >= 0
+        ? `Tu ${t.nombre} vence en ${NOMBRE_MES[t.vence_mes - 1]}: revisá ${n === 1 ? 'el servicio adherido' : `estos ${n} servicios adheridos`}`
+        : `Tu ${t.nombre} venció (${NOMBRE_MES[t.vence_mes - 1]} ${t.vence_anio}): revisá ${n === 1 ? 'el servicio adherido' : `los ${n} servicios adheridos`}`,
+      body: n ? suyos.slice(0, 8).map((a) => `• ${a.nombre}`).join('\n') + (n > 8 ? `\ny ${n - 8} más` : '')
+        : 'Cuando llegue la tarjeta nueva, cargá el nuevo vencimiento en la app.',
+      tag: `plastico-${t.id}`,
+    });
+    marcar.push({ id: t.id, aviso_vto: clave });
+  }
+  const objetivo = sumarDias(hoy, prefs.dias_antes);
+  const [oa, om, od] = objetivo.split('-').map(Number);
+  for (const a of adheridos) {
+    if (!a.activo || a.frecuencia !== 'anual' || a.mes_cobro !== om) continue;
+    const ultimo = new Date(Date.UTC(oa, om, 0)).getUTCDate();
+    if (Math.min(a.dia_cobro || 1, ultimo) !== od) continue;
+    const t = tarjetas.find((x) => x.id === a.tarjeta_id);
+    const monto = a.monto != null ? ` — ${a.moneda === 'USD' ? us(Number(a.monto)) : $(Number(a.monto))}` : '';
+    avisos.push({
+      title: `El ${od} de ${NOMBRE_MES[om - 1]} te cobran ${a.nombre}${monto}${t ? ` en ${t.nombre}` : ''}`,
+      body: 'Débito anual adherido a la tarjeta: va a figurar en el resumen.',
+      tag: `anual-${a.nombre}`,
+    });
+  }
+  return { avisos, marcar };
+}
