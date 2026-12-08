@@ -454,3 +454,7 @@ a.en-drive:hover { text-decoration: underline; }
   .ant-fila label:first-child { grid-column: 1 / 3; }
   .ant-fila .adj-borrar { grid-row: 1; grid-column: 3; }
 }
+/* Un nombre de archivo largo (sin espacios para cortar) no debe ensanchar la ventana */
+dialog form { grid-template-columns: minmax(0, 1fr); }
+dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
+.adj-bloque { grid-template-columns: minmax(0, 1fr); } .adj-bloque > * { min-width: 0; }
