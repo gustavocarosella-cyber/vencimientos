@@ -476,3 +476,23 @@ dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 :root[data-tema="oscuro"] .incluye { color: #9cc3ff; }
 #adh-cobro-fila .fila-mini { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); gap: 6px; }
 .agregar-tarjeta { display: block; margin: 4px auto 8px; }
+
+/* Nota personal */
+#btn-nota { position: relative; }
+#btn-nota .punto { position: absolute; top: 7px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #ffb020; box-shadow: 0 0 0 2px var(--azul, #1f3a5f); }
+.dlg-nota { width: min(620px, calc(100% - 24px)); }
+.nota-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.nota-cab h2 { margin: 0; }
+.nota-estado { font-size: 12px; color: var(--gris); }
+#nota-texto { width: 100%; min-height: 34vh; resize: vertical; font: inherit; font-size: 15px; line-height: 1.45; padding: 10px 12px;
+  border: 1px solid var(--borde); border-radius: 10px; background: var(--fondo); color: var(--texto); box-sizing: border-box; }
+.nota-acciones { display: flex; gap: 6px; flex-wrap: wrap; }
+.recordatorios { display: grid; gap: 8px; }
+.rec-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.rec-info { flex: 1; min-width: 0; }
+.rec-txt { font-size: 14px; overflow-wrap: anywhere; }
+.rec-info small { color: var(--gris); font-size: 12px; }
+.rec-item.hecho .rec-txt { text-decoration: line-through; color: var(--gris); }
+.rec-nuevo { display: grid; gap: 6px; }
+.rec-cuando { display: grid; grid-template-columns: minmax(0, 1fr) 5.6em auto; gap: 6px; }
+.rec-cuando input, .rec-cuando select { padding-left: 8px; padding-right: 4px; font-size: 14px; }

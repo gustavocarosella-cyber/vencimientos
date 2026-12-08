@@ -189,3 +189,19 @@ export function armarAvisosTarjetas(tarjetas: Tarjeta[], adheridos: Adherido[], 
   }
   return { avisos, marcar };
 }
+
+// ---- Recordatorios de la nota personal
+export type Recordatorio = { id: string; texto: string; fecha: string; hora: number; repetir: string; enviado_en: string | null; ultimo_envio: string | null };
+/** Recordatorios que hay que mandar ahora (hoy y hora en Argentina). Los de una vez que quedaron
+ *  atrasados (p. ej. el servidor no corrió) también salen; los mensuales, solo el día que toca. */
+export function recordatoriosAEnviar(recs: Recordatorio[], hoy: string, hora: number) {
+  const [y, m, d] = hoy.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return recs.filter((r) => {
+    if (r.repetir === 'mensual') {
+      const dia = Math.min(Number(r.fecha.slice(8, 10)), ultimo);
+      return r.fecha <= hoy && d === dia && hora >= r.hora && r.ultimo_envio !== hoy;
+    }
+    return !r.enviado_en && (r.fecha < hoy || (r.fecha === hoy && hora >= r.hora));
+  });
+}

@@ -2,7 +2,7 @@
 // Llamadas: desde el cron (header x-cron) o desde la app (Authorization: Bearer <jwt>).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import webpush from 'npm:web-push@3.6.7';
-import { armarAvisos, armarAvisosTarjetas, sumarDias, type Prefs, type Aviso } from './logica.ts';
+import { armarAvisos, armarAvisosTarjetas, recordatoriosAEnviar, sumarDias, type Prefs, type Aviso } from './logica.ts';
 
 const APP = 'https://gustavocarosella-cyber.github.io/vencimientos/';
 const TZ = 'America/Argentina/Mendoza';
@@ -105,6 +105,18 @@ async function revisar(userId: string, hoy: string, registrar: boolean) {
   return { avisos: todos.length, ...env, titulos: todos.map((a) => a.title) };
 }
 
+async function mandarRecordatorios(userId: string, hoy: string, hora: number) {
+  const { data } = await db.from('recordatorios').select('id,texto,fecha,hora,repetir,enviado_en,ultimo_envio').eq('user_id', userId);
+  const toca = recordatoriosAEnviar(data ?? [], hoy, hora);
+  if (!toca.length) return 0;
+  const env = await enviar(userId, toca.map((r) => ({ title: '⏰ Recordatorio', body: r.texto, tag: `rec-${r.id}` })));
+  if (!env.enviados) return 0;
+  for (const r of toca) {
+    await db.from('recordatorios').update(r.repetir === 'mensual' ? { ultimo_envio: hoy } : { enviado_en: new Date().toISOString() }).eq('id', r.id);
+  }
+  return toca.length;
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -121,7 +133,11 @@ Deno.serve(async (req) => {
       const res: unknown[] = [];
       for (const u of usuarios) {
         const p = await prefsDe(u);
-        if (!p.activos || p.hora !== hora || p.ultimo_envio === hoy) continue;
+        if (!p.activos) continue;
+        // Recordatorios de la nota: se revisan todas las horas (no solo a la hora del aviso diario)
+        try { const n = await mandarRecordatorios(u, hoy, hora); if (n) res.push({ recordatorios: n }); }
+        catch (e) { res.push({ error: (e as Error).message }); }
+        if (p.hora !== hora || p.ultimo_envio === hoy) continue;
         try { res.push(await revisar(u, hoy, true)); } catch (e) { res.push({ error: (e as Error).message }); }
       }
       return json({ hoy, hora, usuarios: usuarios.length, res });

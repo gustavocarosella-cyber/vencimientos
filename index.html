@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=46">
+  <link rel="stylesheet" href="styles.css?v=47">
 </head>
 <body>
 
@@ -42,6 +42,10 @@
     <header class="barra">
       <div class="lado izq">
         <button class="icono-chico" id="btn-menu" aria-label="Más opciones" aria-haspopup="menu" aria-expanded="false">⋮</button>
+        <button class="icono-chico" id="btn-nota" aria-label="Nota personal">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3.5H7a2.5 2.5 0 0 0-2.5 2.5v12A2.5 2.5 0 0 0 7 20.5h10a2.5 2.5 0 0 0 2.5-2.5V9z"/><path d="M14 3.5V9h5.5"/><path d="M8.5 13h7M8.5 16.5h5"/></svg>
+          <span class="punto" id="nota-punto" hidden></span>
+        </button>
       </div>
       <div class="nav-mes">
         <button class="icono" data-mes="-1" aria-label="Mes anterior">‹</button>
@@ -503,6 +507,35 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-nota" class="dlg-nota">
+    <form method="dialog" id="form-nota">
+      <div class="nota-cab"><h2>📝 Nota personal</h2><span class="nota-estado" id="nota-estado"></span></div>
+      <textarea id="nota-texto" rows="10" placeholder="Anotá acá lo que quieras recordar: pagos, cuentas, trámites, claves de pago, lo que sea…" spellcheck="true"></textarea>
+      <div class="nota-acciones">
+        <button type="button" class="btn chico" id="nota-descargar">⬇ Descargar .txt</button>
+        <button type="button" class="btn chico" id="nota-compartir" hidden>↗ Compartir</button>
+        <button type="button" class="btn chico" id="nota-copiar">⧉ Copiar</button>
+      </div>
+      <fieldset class="recordatorios">
+        <legend>⏰ Recordatorios</legend>
+        <div id="rec-lista"></div>
+        <div class="rec-nuevo">
+          <input id="rec-texto" autocomplete="off" placeholder="Qué te recuerdo (ej.: llamar a AYSAM)">
+          <div class="rec-cuando">
+            <input id="rec-fecha" type="date">
+            <select id="rec-hora"></select>
+            <button type="button" class="btn chico primario" id="rec-agregar">Agregar</button>
+          </div>
+          <label class="check"><input type="checkbox" id="rec-mensual"> Todos los meses (ese mismo día)</label>
+        </div>
+        <p class="ayuda-dlg">Te llega como aviso al celular y a la PC a esa hora (unos minutos después de la hora en punto), aunque no abras la app.</p>
+      </fieldset>
+      <div class="botones">
+        <button class="btn primario" value="cerrar">Listo</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-resultados">
     <form method="dialog" id="form-resultados">
       <h2 id="resultados-titulo">Resultados</h2>
@@ -527,6 +560,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=46"></script>
+  <script type="module" src="app.js?v=47"></script>
 </body>
 </html>

@@ -977,3 +977,30 @@ drop policy if exists "adheridos_propios" on public.adheridos;
 create policy "adheridos_propios" on public.adheridos for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update, delete on public.tarjetas, public.adheridos to authenticated;
 grant select, update on public.tarjetas, public.adheridos to service_role;
+
+-- 19. Nota personal (una por usuario) y recordatorios (una vez o todos los meses) enviados por push
+create table if not exists public.notas (
+  user_id        uuid primary key default auth.uid() references auth.users(id) on delete cascade,
+  texto          text not null default '',
+  actualizado_en timestamptz not null default now()
+);
+create table if not exists public.recordatorios (
+  id           uuid primary key default gen_random_uuid(),
+  user_id      uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  texto        text not null check (btrim(texto) <> ''),
+  fecha        date not null,
+  hora         smallint not null default 9 check (hora between 0 and 23),
+  repetir      text not null default 'no' check (repetir in ('no','mensual')),
+  enviado_en   timestamptz,
+  ultimo_envio date,
+  creado_en    timestamptz not null default now()
+);
+create index if not exists recordatorios_user_idx on public.recordatorios (user_id);
+alter table public.notas enable row level security;
+alter table public.recordatorios enable row level security;
+drop policy if exists "notas_propias" on public.notas;
+create policy "notas_propias" on public.notas for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "recordatorios_propios" on public.recordatorios;
+create policy "recordatorios_propios" on public.recordatorios for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+grant select, insert, update, delete on public.notas, public.recordatorios to authenticated;
+grant select, update on public.recordatorios to service_role;

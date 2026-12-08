@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '46'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '47'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -257,7 +257,7 @@ async function entrar() {
   if (r1.error) fallo(r1.error, 'generar el mes');
   const r2 = await sb.rpc('actualizar_debitos');
   if (r2.error) fallo(r2.error, 'actualizar débitos');
-  await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas(), cargarAdheridos()]);
+  await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas(), cargarAdheridos(), cargarNota()]);
   await cargarMes();
   refrescarSuscripcion();
   recordarEspacio();
@@ -2724,6 +2724,115 @@ function tablaAdheridos() {
     totales: [['Por mes (mensuales activos)', null, null, null, t.ars, t.usd, null, null]],
   };
 }
+
+// ---------------------------------------------------------------- nota personal y recordatorios
+// Una sola nota por usuario, guardada sola mientras se escribe (en Supabase: la misma en PC y celular).
+// Los recordatorios los manda la función "avisos" con el reloj de cada hora.
+const dlgNota = $('#dlg-nota'), notaTexto = $('#nota-texto'), notaEstado = $('#nota-estado');
+estado.nota = ''; estado.recordatorios = [];
+let esperaNota = null, notaGuardada = '';
+
+async function cargarNota() {
+  const [n, r] = await Promise.all([
+    sb.from('notas').select('texto').maybeSingle(),
+    sb.from('recordatorios').select('*').order('fecha').order('hora'),
+  ]);
+  if (!n.error) { estado.nota = n.data?.texto ?? ''; notaGuardada = estado.nota; }
+  if (!r.error) estado.recordatorios = r.data;
+  marcarPuntoNota();
+}
+const recPendiente = (r) => r.repetir === 'mensual' || !r.enviado_en;
+function marcarPuntoNota() {
+  $('#nota-punto').hidden = !(estado.nota.trim() || estado.recordatorios.some(recPendiente));
+}
+async function guardarNota() {
+  clearTimeout(esperaNota); esperaNota = null;
+  const texto = notaTexto.value;
+  if (texto === notaGuardada) { notaEstado.textContent = 'Guardado'; return; }
+  notaEstado.textContent = 'Guardando…';
+  const { error } = await sb.from('notas').upsert({ user_id: estado.uid, texto, actualizado_en: new Date().toISOString() }, { onConflict: 'user_id' });
+  if (error) { notaEstado.textContent = 'No se pudo guardar'; return fallo(error, 'guardar la nota'); }
+  notaGuardada = estado.nota = texto;
+  notaEstado.textContent = 'Guardado';
+  marcarPuntoNota();
+}
+notaTexto.addEventListener('input', () => {
+  notaEstado.textContent = 'Escribiendo…';
+  clearTimeout(esperaNota);
+  esperaNota = setTimeout(guardarNota, 800);
+});
+dlgNota.addEventListener('close', () => { if (esperaNota || notaTexto.value !== notaGuardada) guardarNota(); });
+
+const fechaRec = (r) => {
+  if (r.repetir === 'mensual') return `todos los meses el día ${Number(r.fecha.slice(8, 10))} · ${String(r.hora).padStart(2, '0')}:00`;
+  const f = deISO(r.fecha);
+  return `${DIAS[f.getDay()]} ${f.getDate()}/${f.getMonth() + 1}/${f.getFullYear()} · ${String(r.hora).padStart(2, '0')}:00`;
+};
+function pintarRecordatorios() {
+  const lista = [...estado.recordatorios].sort((a, b) => (recPendiente(b) - recPendiente(a)) || (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+  $('#rec-lista').innerHTML = lista.length ? lista.map((r) => `
+    <div class="rec-item ${recPendiente(r) ? '' : 'hecho'}">
+      <div class="rec-info"><div class="rec-txt">${esc(r.texto)}</div>
+        <small>${r.repetir === 'mensual' ? '🔁 ' : '⏰ '}${fechaRec(r)}${recPendiente(r) ? '' : ' · enviado'}</small></div>
+      <button type="button" class="adj-borrar" data-borrar-rec="${r.id}" aria-label="Borrar recordatorio">✕</button>
+    </div>`).join('') : '<p class="ayuda-dlg">Todavía no hay recordatorios.</p>';
+}
+async function abrirNota() {
+  cerrarMenu();
+  if (!$('#rec-hora').options.length) $('#rec-hora').innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${String(h).padStart(2, '0')}:00</option>`).join('');
+  notaTexto.value = estado.nota; notaEstado.textContent = '';
+  $('#rec-fecha').value = iso(new Date(Date.now() + 86400000)); $('#rec-hora').value = '9'; $('#rec-texto').value = ''; $('#rec-mensual').checked = false;
+  $('#nota-compartir').hidden = !navigator.share;
+  pintarRecordatorios();
+  dlgNota.showModal();
+  await cargarNota();   // por si se cambió desde otro dispositivo
+  if (!esperaNota && notaTexto.value === notaGuardada) notaTexto.value = estado.nota;
+  pintarRecordatorios();
+}
+$('#btn-nota').addEventListener('click', abrirNota);
+
+const archivoNota = () => new File([notaTexto.value], `Nota Vtos GLC ${iso(hoy())}.txt`, { type: 'text/plain' });
+$('#nota-descargar').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(archivoNota()); a.download = archivoNota().name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+$('#nota-compartir').addEventListener('click', async () => {
+  const f = archivoNota();
+  try {
+    if (navigator.canShare?.({ files: [f] })) await navigator.share({ files: [f], title: 'Nota Vtos GLC', text: notaTexto.value });
+    else await navigator.share({ title: 'Nota Vtos GLC', text: notaTexto.value });
+  } catch (err) { if (err?.name !== 'AbortError') toast('No se pudo compartir'); }
+});
+$('#nota-copiar').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(notaTexto.value); toast('Nota copiada'); }
+  catch { notaTexto.select(); document.execCommand('copy'); toast('Nota copiada'); }
+});
+
+$('#rec-agregar').addEventListener('click', async () => {
+  const texto = $('#rec-texto').value.trim(), fecha = $('#rec-fecha').value, hora = Number($('#rec-hora').value);
+  const mensual = $('#rec-mensual').checked;
+  if (!texto) { $('#rec-texto').focus(); return toast('Escribí qué querés que te recuerde'); }
+  if (!fecha) return toast('Elegí la fecha');
+  const ahora = new Date();
+  if (!mensual && (fecha < iso(hoy()) || (fecha === iso(hoy()) && hora <= ahora.getHours()))) return toast('Esa fecha y hora ya pasaron');
+  const { data, error } = await sb.from('recordatorios').insert({ texto, fecha, hora, repetir: mensual ? 'mensual' : 'no' }).select('*').single();
+  if (error) return fallo(error, 'guardar el recordatorio');
+  estado.recordatorios.push(data);
+  $('#rec-texto').value = '';
+  pintarRecordatorios(); marcarPuntoNota();
+  toast(`Recordatorio: ${fechaRec(data)}`);
+});
+$('#rec-texto').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#rec-agregar').click(); } });
+$('#rec-lista').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-borrar-rec]');
+  if (!b) return;
+  const { error } = await sb.from('recordatorios').delete().eq('id', b.dataset.borrarRec);
+  if (error) return fallo(error, 'borrar el recordatorio');
+  estado.recordatorios = estado.recordatorios.filter((r) => r.id !== b.dataset.borrarRec);
+  pintarRecordatorios(); marcarPuntoNota();
+});
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');
