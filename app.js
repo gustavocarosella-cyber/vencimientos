@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '44'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '45'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -758,6 +758,7 @@ async function editarCuenta(c) {
   $('#cuenta-titulo').textContent = c ? 'Editar cuenta' : 'Nueva cuenta';
   $('#cuenta-borrar').hidden = !c;
   $('#cuenta-anticipada').hidden = !c;
+  pintarFuturosDeCuenta(c);
   llenarSelect(f.categoria, 'categorias', c?.categoria ?? 'Tarjeta');
   f.frecuencia.value = c?.frecuencia || 'mensual';
   f.mes_inicio.value = String(c?.mes_inicio || estado.periodo.getMonth() + 1);
@@ -2381,6 +2382,25 @@ $('#comp-lista').addEventListener('click', (e) => {
 $('#comp-cancelar').addEventListener('click', async () => { await borrarCompartido(); compartido = null; dlgCompartir.close(); });
 
 // ---------------------------------------------------------------- factura anticipada
+// En el diálogo de la cuenta: los meses próximos que ya están cargados (por una factura anticipada),
+// para ver de un vistazo que la factura quedó guardada y en qué meses.
+async function pintarFuturosDeCuenta(c) {
+  const cont = $('#cuenta-futuros');
+  cont.hidden = true; cont.innerHTML = '';
+  if (!c) return;
+  const desde = iso(sumarMeses(primerDia(hoy()), 1));
+  const { data } = await sb.from('vencimientos').select('id, periodo, fecha_vencimiento, monto, monto_usd, monto_exacto, adjuntos(id)')
+    .eq('cuenta_id', c.id).gte('periodo', desde).order('periodo');
+  if (!data?.length) return;
+  cont.innerHTML = '<div class="comp-elegir-tit">Meses próximos ya cargados</div>' + data.map((v) => {
+    const f = deISO(v.fecha_vencimiento), n = v.adjuntos?.length ?? 0;
+    return `<div class="futuro"><b>${MESES[f.getMonth()]} ${f.getFullYear()}</b> · vence ${f.getDate()}/${f.getMonth() + 1}
+      · ${montoHTML(v.monto, v.monto_usd).html.replace(/<br>/g, ' ')}${v.monto_exacto ? '' : ' <span class="etq-estimado" style="display:inline-block;margin:0">≈ estimado</span>'}
+      ${n ? ` · 📎 ${n}` : ''}</div>`;
+  }).join('') + '<div class="ayuda-dlg">Para verlos o cambiarlos, andá a la pestaña Mes y avanzá con ›.</div>';
+  cont.hidden = false;
+}
+
 // Una factura que llega antes de que exista el mes (p. ej. AYSAM manda en diciembre una factura con
 // vencimientos el 4/1 y el 4/2): se crea ya el vencimiento de cada mes con fecha y monto exactos y la
 // factura adjunta. generar_mes después no lo duplica (único por cuenta + mes) y, como queda con

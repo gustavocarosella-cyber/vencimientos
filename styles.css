@@ -458,3 +458,5 @@ a.en-drive:hover { text-decoration: underline; }
 dialog form { grid-template-columns: minmax(0, 1fr); }
 dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 .adj-bloque { grid-template-columns: minmax(0, 1fr); } .adj-bloque > * { min-width: 0; }
+.cuenta-futuros { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 10px; font-size: 13.5px; }
+.cuenta-futuros .futuro small { color: var(--gris); }

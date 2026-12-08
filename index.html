@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=44">
+  <link rel="stylesheet" href="styles.css?v=45">
 </head>
 <body>
 
@@ -219,6 +219,7 @@
       <label>Email de facturación (alias) <input name="alias_email" type="email" autocomplete="off" placeholder="opcional"></label>
       <label>Notas <input name="notas" autocomplete="off"></label>
       <label class="check"><input name="activa" type="checkbox" checked> Activa (se genera cuando le toca)</label>
+      <div class="cuenta-futuros" id="cuenta-futuros" hidden></div>
       <button class="btn btn-anticipada" value="anticipada" id="cuenta-anticipada" formnovalidate>📄 Cargar factura anticipada (meses próximos)</button>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
@@ -464,6 +465,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=44"></script>
+  <script type="module" src="app.js?v=45"></script>
 </body>
 </html>
