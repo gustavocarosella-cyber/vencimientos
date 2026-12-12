@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '47'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '48'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -863,7 +863,7 @@ function renderSaldos() {
     else lista.innerHTML = vista.map((s, i) => {
       const fecha = new Date(s.actualizado_en);
       return `
-      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'}" data-saldo="${s.id}">
+      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'} ${s.moneda === 'USD' ? 'saldo-usd' : 'saldo-ars'}" data-saldo="${s.id}">
         <div class="dia"><b>${iconos[s.tipo] ?? '•'}</b></div>
         <div class="info">
           <div class="nombre">${resaltar(s.nombre)}</div>
