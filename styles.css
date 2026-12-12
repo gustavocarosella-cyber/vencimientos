@@ -499,6 +499,6 @@ dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 
 /* Liquidez: fondo según la moneda (pesos celeste, dólares verde) */
 #lista-saldos .item.saldo-ars { background: #dcecfb; border-color: #bcd8f2; }
-#lista-saldos .item.saldo-usd { background: #e9f7ec; border-color: #c9ead2; }
+#lista-saldos .item.saldo-usd { background: #e2f4e6; border-color: #c2e5cb; }
 :root[data-tema="oscuro"] #lista-saldos .item.saldo-ars { background: #15253a; border-color: #23384f; }
 :root[data-tema="oscuro"] #lista-saldos .item.saldo-usd { background: #142d1f; border-color: #214431; }
