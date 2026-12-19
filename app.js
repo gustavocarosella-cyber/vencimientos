@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '52'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '53'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -140,6 +140,7 @@ const cmpTexto = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'es', 
 const cmpNum = (a, b) => (a ?? Infinity) - (b ?? Infinity);
 const fechaMs = (x) => (x ? new Date(x).getTime() : 0);
 
+const ORDEN_MONEDA = { ARS: 0, USD: 1, CLP: 2 };
 function ordenar(lista, arr) {
   const modo = estado.orden[lista];
   const nombre = (x) => (lista === 'mes' ? x.cuentas?.nombre ?? x.nombre : x.nombre);
@@ -159,7 +160,8 @@ function ordenar(lista, arr) {
     else if (lista === 'cuentas') cmp = (a, b) => (Number(b.monto_estimado) || 0) - (Number(a.monto_estimado) || 0) || (Number(b.monto_estimado_usd) || 0) - (Number(a.monto_estimado_usd) || 0) || porNombre(a, b);
     else cmp = (a, b) => cmpTexto(a.moneda, b.moneda) || Number(b.saldo) - Number(a.saldo) || porNombre(a, b);
   } else if (modo === 'dia') cmp = (a, b) => a.dia_vencimiento - b.dia_vencimiento || porNombre(a, b);
-  else if (modo === 'moneda') cmp = (a, b) => cmpTexto(a.moneda, b.moneda) || porNombre(a, b);
+  // pesos primero, después dólares y al final pesos chilenos
+  else if (modo === 'moneda') cmp = (a, b) => (ORDEN_MONEDA[a.moneda] ?? 9) - (ORDEN_MONEDA[b.moneda] ?? 9) || porNombre(a, b);
   else cmp = (a, b) => cmpTexto(a.fecha_vencimiento, b.fecha_vencimiento) || porNombre(a, b); // fecha
   const res = [...arr].sort(cmp);
   // En Cuentas, las inactivas siempre al final
