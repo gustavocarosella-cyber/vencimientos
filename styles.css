@@ -518,3 +518,5 @@ dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 /* Saldo en pesos chilenos: CLP a la izquierda del equivalente en dólares */
 .monto-clp { font-size: .78em; font-weight: 500; color: var(--gris); margin-right: 10px; }
 .sin-cotiz { font-size: 11px; color: var(--ambar); }
+#lista-saldos .item.saldo-clp { background: #fde8e8; border-color: #f4c9c9; }
+:root[data-tema="oscuro"] #lista-saldos .item.saldo-clp { background: #3a1c1f; border-color: #55292d; }

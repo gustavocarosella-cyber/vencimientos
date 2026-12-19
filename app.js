@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '51'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '52'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -875,7 +875,7 @@ function renderSaldos() {
     else lista.innerHTML = vista.map((s, i) => {
       const fecha = new Date(s.actualizado_en);
       return `
-      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'} ${s.moneda === 'USD' || s.moneda === 'CLP' ? 'saldo-usd' : 'saldo-ars'}" data-saldo="${s.id}">
+      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'} ${s.moneda === 'CLP' ? 'saldo-clp' : s.moneda === 'USD' ? 'saldo-usd' : 'saldo-ars'}" data-saldo="${s.id}">
         <div class="dia"><b>${iconos[s.tipo] ?? '•'}</b></div>
         <div class="info">
           <div class="nombre">${resaltar(s.nombre)}</div>
@@ -2860,7 +2860,7 @@ $('#rec-lista').addEventListener('click', async (e) => {
 // ---------------------------------------------------------------- cotizaciones
 // dolarapi.com (gratuita, sin clave): dólar oficial, blue, tarjeta y cripto (venta y compra en $)
 // y, de cl.dolarapi.com, cuántos pesos chilenos vale 1 dólar (para convertir los saldos en CLP).
-const COTIZ_CASAS = [['oficial', 'Oficial'], ['blue', 'Blue'], ['tarjeta', 'Tarjeta'], ['cripto', 'Cripto']];
+const COTIZ_CASAS = [['oficial', 'Dólar Oficial'], ['blue', 'Dólar Blue'], ['tarjeta', 'Dólar Tarjeta'], ['cripto', 'Dólar Cripto']];
 estado.cotiz = (() => { try { return JSON.parse(localStorage.getItem('vtos-cotiz') || 'null'); } catch { return null; } })();
 let cotizCargando = false;
 async function actualizarCotizaciones(forzar = false) {
