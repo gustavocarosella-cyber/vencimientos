@@ -22,7 +22,7 @@
       if (z !== 1) document.documentElement.style.zoom = z;
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=50">
+  <link rel="stylesheet" href="styles.css?v=51">
 </head>
 <body>
 
@@ -130,6 +130,7 @@
           <button class="btn primario solo-pc" id="btn-nuevo-saldo">+ Nuevo</button>
         </div>
         </div>
+        <div id="cotizaciones" class="cotizaciones"></div>
         <div id="lista-saldos" class="lista"></div>
         <p class="ayuda">Tocá un saldo para actualizarlo.</p>
       </section>
@@ -263,10 +264,11 @@
       </label>
       <div class="fila">
         <label>Moneda
-          <select name="moneda"><option value="ARS">Pesos</option><option value="USD">Dólares</option></select>
+          <select name="moneda"><option value="ARS">Pesos</option><option value="USD">Dólares</option><option value="CLP">Pesos chilenos (CLP)</option></select>
         </label>
         <label>Saldo actual <input name="saldo" inputmode="decimal" autocomplete="off" required></label>
       </div>
+      <p class="ayuda-dlg" id="saldo-ayuda-clp" hidden></p>
       <label class="check"><input name="incluir_en_liquidez" type="checkbox" checked> Sumar a la liquidez</label>
       <div class="botones">
         <!-- Guardar va primero en el código para que Enter guarde (se muestra a la derecha) -->
@@ -560,6 +562,6 @@
 
   <div id="toast" class="toast" hidden></div>
 
-  <script type="module" src="app.js?v=50"></script>
+  <script type="module" src="app.js?v=51"></script>
 </body>
 </html>

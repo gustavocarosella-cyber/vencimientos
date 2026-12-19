@@ -1,5 +1,5 @@
 // Vencimientos — PWA v1
-const VERSION = '50'; // subir junto con ?v= de index.html y CACHE de sw.js
+const VERSION = '51'; // subir junto con ?v= de index.html y CACHE de sw.js
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 
@@ -35,6 +35,17 @@ export function parseMonto(txt) {
 const montoTexto = (n) => (n == null ? '' : numero.format(n));
 const fmtUSD = (n) => dolares.format(n).replace(/^US\$\s?/, 'US$ ');
 const tieneUSD = (n) => n != null && Number(n) !== 0;
+const fmtCLP = (n) => `CLP ${new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(n)}`;
+// Cotizaciones (dolarapi.com): ver la sección "cotizaciones"; quedan guardadas en el navegador
+const clpPorUsd = () => estado.cotiz?.clp?.venta || null;
+// Un saldo en CLP cuenta como dólares, convertido con la cotización del día (si no hay cotización, no suma)
+const usdDeCLP = (n) => (clpPorUsd() ? Number(n) / clpPorUsd() : 0);
+// Suma de saldos en una moneda: 'ARS' (pesos) o 'USD' (dólares + pesos chilenos convertidos)
+const sumaSaldos = (arr, m) => redondear(arr.reduce((a, x) => {
+  const mon = x.moneda ?? 'ARS';
+  if (m === 'ARS') return a + (mon === 'ARS' ? Number(x.saldo) : 0);
+  return a + (mon === 'USD' ? Number(x.saldo) : mon === 'CLP' ? usdDeCLP(x.saldo) : 0);
+}, 0));
 
 // Monto de una fila: pesos arriba y, si hay, dólares abajo
 function montoHTML(ars, usd) {
@@ -258,6 +269,7 @@ async function entrar() {
   const r2 = await sb.rpc('actualizar_debitos');
   if (r2.error) fallo(r2.error, 'actualizar débitos');
   await Promise.all([cargarCuentas(), cargarSaldos(), cargarListas(), cargarAdheridos(), cargarNota()]);
+  actualizarCotizaciones();
   await cargarMes();
   refrescarSuscripcion();
   recordarEspacio();
@@ -433,7 +445,7 @@ const saldoVinculadoDe = (medio) => estado.medios.find((m) => m.nombre === medio
 const importeEn = (v, s) => Number((s?.moneda === 'USD' ? v.monto_usd : v.monto) || 0);
 const dineroDe = (s, n) => (s?.moneda === 'USD' ? fmtUSD(n) : pesos.format(n));
 function opcionesSaldo(elegido) {
-  return '<option value="">No descontar</option>' + estado.saldos.map((s) =>
+  return '<option value="">No descontar</option>' + estado.saldos.filter((s) => s.moneda !== 'CLP').map((s) =>
     `<option value="${s.id}" ${s.id === elegido ? 'selected' : ''}>${esc(s.nombre)} · ${dineroDe(s, Number(s.saldo))}</option>`).join('');
 }
 // Diálogo previo al pago (solo si el medio está vinculado). Devuelve el id elegido ('' = no
@@ -845,7 +857,7 @@ function renderSaldos() {
   const lista = $('#lista-saldos');
   const visibles = buscar(estado.saldos);
   const suman = visibles.filter((s) => s.incluir_en_liquidez), noSuman = visibles.filter((s) => !s.incluir_en_liquidez);
-  const porMoneda = (arr, m) => arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0);
+  const porMoneda = sumaSaldos;
   $('#resumen-saldos').innerHTML = estado.saldos.length
     ? datoHTML('Disponible', porMoneda(suman, 'ARS'), porMoneda(suman, 'USD'), `${suman.length} suman a la liquidez`) +
       (noSuman.length
@@ -863,13 +875,15 @@ function renderSaldos() {
     else lista.innerHTML = vista.map((s, i) => {
       const fecha = new Date(s.actualizado_en);
       return `
-      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'} ${s.moneda === 'USD' ? 'saldo-usd' : 'saldo-ars'}" data-saldo="${s.id}">
+      <div class="item ${s.incluir_en_liquidez ? '' : 'inactiva'} ${s.moneda === 'USD' || s.moneda === 'CLP' ? 'saldo-usd' : 'saldo-ars'}" data-saldo="${s.id}">
         <div class="dia"><b>${iconos[s.tipo] ?? '•'}</b></div>
         <div class="info">
           <div class="nombre">${resaltar(s.nombre)}</div>
           <div class="sub">Actualizado ${fecha.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' })}</div>
         </div>
-        <div class="monto">${s.moneda === 'USD' ? fmtUSD(s.saldo) : pesos.format(s.saldo)}</div>
+        <div class="monto">${s.moneda === 'CLP'
+          ? `<span class="monto-clp">${fmtCLP(s.saldo)}</span>${clpPorUsd() ? fmtUSD(usdDeCLP(s.saldo)) : '<small class="sin-cotiz">sin cotización</small>'}`
+          : s.moneda === 'USD' ? fmtUSD(s.saldo) : pesos.format(s.saldo)}</div>
         ${re ? flechasHTML('saldos', s, i, vista.length) : ''}
       </div>`;
     }).join('');
@@ -896,6 +910,14 @@ async function editarSaldo(s) {
     f.saldo.value = montoTexto(s.saldo); f.incluir_en_liquidez.checked = s.incluir_en_liquidez;
     setTimeout(() => { f.saldo.focus(); f.saldo.select(); }, 50);
   }
+  const ayudaCLP = () => {
+    const el = $('#saldo-ayuda-clp');
+    el.hidden = f.moneda.value !== 'CLP';
+    const n = parseMonto(f.saldo.value);
+    el.textContent = 'Cargá el saldo en pesos chilenos: la app lo muestra y lo suma convertido a dólares con la cotización del día'
+      + (clpPorUsd() && n ? ` (hoy ≈ ${fmtUSD(usdDeCLP(n))}, a ${new Intl.NumberFormat('es-AR').format(clpPorUsd())} CLP por US$).` : '.');
+  };
+  f.moneda.onchange = ayudaCLP; f.saldo.oninput = ayudaCLP; ayudaCLP();
   const r = await abrirDialogo(dlg);
   if (r === 'borrar') {
     if (!confirm(`¿Eliminar "${s.nombre}"?`)) return;
@@ -1045,7 +1067,7 @@ function tablaCuentas() {
 
 function tablaSaldos() {
   const vista = ordenar('saldos', buscar(estado.saldos));
-  const tot = (arr, m) => redondear(arr.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
+  const tot = sumaSaldos;
   const suman = vista.filter((s) => s.incluir_en_liquidez), noSuman = vista.filter((s) => !s.incluir_en_liquidez);
   const totales = [['Disponible (suman)', null, null, tot(suman, 'ARS'), tot(suman, 'USD'), null, null]];
   if (noSuman.length) totales.push(['No suman', null, null, tot(noSuman, 'ARS'), tot(noSuman, 'USD'), null, null]);
@@ -1069,8 +1091,9 @@ function tablaSaldos() {
       { titulo: 'Actualizado', tipo: 'fecha', ancho: 13 },
     ],
     filas: vista.map((s) => {
-      const usd = s.moneda === 'USD';
-      return [s.nombre, TIPOS_SALDO[s.tipo] ?? s.tipo, usd ? 'US$' : '$', usd ? null : num(s.saldo), usd ? num(s.saldo) : null,
+      const usd = s.moneda === 'USD', clp = s.moneda === 'CLP';
+      return [s.nombre, TIPOS_SALDO[s.tipo] ?? s.tipo, clp ? fmtCLP(s.saldo) : usd ? 'US$' : '$',
+        usd || clp ? null : num(s.saldo), usd ? num(s.saldo) : clp ? (clpPorUsd() ? redondear(usdDeCLP(s.saldo)) : null) : null,
         siNo(s.incluir_en_liquidez), s.actualizado_en ? iso(new Date(s.actualizado_en)) : null];
     }),
     totales,
@@ -1319,7 +1342,7 @@ function renderListaConfig(tipo) {
     const n = usosDe(tipo, x.nombre);
     const vinculo = tipo !== 'medios' ? '' : `<label>Cuenta de Liquidez vinculada
         <select data-vinculo="${x.id}"><option value="">— Ninguna —</option>${saldos.map((s) =>
-          `<option value="${s.id}" ${s.id === x.saldo_id ? 'selected' : ''}>${esc(s.nombre)} (${s.moneda === 'USD' ? 'US$' : '$'})</option>`).join('')}</select></label>`;
+          `<option value="${s.id}" ${s.id === x.saldo_id ? 'selected' : ''}>${esc(s.nombre)} (${s.moneda === 'USD' ? 'US$' : s.moneda === 'CLP' ? 'CLP' : '$'})</option>`).join('')}</select></label>`;
     return `<div class="fila-config">
       <div class="arriba"><span class="nom">${esc(x.nombre)}</span><span class="uso">${n ? `${n} en uso` : 'sin uso'}</span>
         <button type="button" class="mini" data-renombrar="${x.id}" title="Renombrar" aria-label="Renombrar">✎</button>
@@ -1425,7 +1448,7 @@ function calcularMes() {
         .map((m) => [m.saldo_id, estado.saldos.find((s) => s.id === m.saldo_id)])).values()].filter(Boolean)
     : [];
   const base = vinculados.length ? vinculados : estado.saldos.filter((s) => s.incluir_en_liquidez);
-  const liq = (m) => redondear(base.filter((s) => (s.moneda ?? 'ARS') === m).reduce((a, s) => a + Number(s.saldo), 0));
+  const liq = (m) => sumaSaldos(base, m);
   const t = { vs, pend, hechos, vinculados,
     faltaA: sumar(pend, 'monto'), faltaU: sumar(pend, 'monto_usd'), pagoA: sumar(hechos, 'monto'), pagoU: sumar(hechos, 'monto_usd'),
     liqA: liq('ARS'), liqU: liq('USD') };
@@ -2833,6 +2856,51 @@ $('#rec-lista').addEventListener('click', async (e) => {
   estado.recordatorios = estado.recordatorios.filter((r) => r.id !== b.dataset.borrarRec);
   pintarRecordatorios(); marcarPuntoNota();
 });
+
+// ---------------------------------------------------------------- cotizaciones
+// dolarapi.com (gratuita, sin clave): dólar oficial, blue, tarjeta y cripto (venta y compra en $)
+// y, de cl.dolarapi.com, cuántos pesos chilenos vale 1 dólar (para convertir los saldos en CLP).
+const COTIZ_CASAS = [['oficial', 'Oficial'], ['blue', 'Blue'], ['tarjeta', 'Tarjeta'], ['cripto', 'Cripto']];
+estado.cotiz = (() => { try { return JSON.parse(localStorage.getItem('vtos-cotiz') || 'null'); } catch { return null; } })();
+let cotizCargando = false;
+async function actualizarCotizaciones(forzar = false) {
+  if (cotizCargando) return;
+  if (!forzar && estado.cotiz?.cuando && Date.now() - estado.cotiz.cuando < 20 * 60000) return renderCotizaciones();
+  cotizCargando = true; renderCotizaciones();
+  try {
+    const [ar, cl] = await Promise.all([
+      fetch('https://dolarapi.com/v1/dolares', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+      fetch('https://cl.dolarapi.com/v1/cotizaciones/usd', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+    ]);
+    const dolares = Object.fromEntries(ar.map((d) => [d.casa, { compra: d.compra, venta: d.venta, fecha: d.fechaActualizacion }]));
+    estado.cotiz = { dolares, clp: { compra: cl.compra, venta: cl.venta, fecha: cl.fechaActualizacion }, cuando: Date.now() };
+    try { localStorage.setItem('vtos-cotiz', JSON.stringify(estado.cotiz)); } catch { /* sin almacenamiento */ }
+    cotizCargando = false;
+    renderSaldos();   // los saldos en CLP cambian con la cotización (y Mes, por la liquidez)
+  } catch {
+    cotizCargando = false;
+    if (forzar) toast('No se pudieron actualizar las cotizaciones');
+  }
+  renderCotizaciones();
+}
+function renderCotizaciones() {
+  const cont = $('#cotizaciones');
+  if (!cont) return;
+  const c = estado.cotiz, f0 = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
+  const hora = c?.cuando ? new Date(c.cuando).toLocaleString('es-AR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  cont.innerHTML = `<div class="cotiz-cab"><span>Cotizaciones</span>
+      <small>${cotizCargando ? 'actualizando…' : hora ? `act. ${hora}` : 'sin datos'}</small>
+      <button type="button" class="icono-mini" data-cotiz-actualizar aria-label="Actualizar cotizaciones" title="Actualizar">↻</button></div>
+    <div class="cotiz-lista">${c ? COTIZ_CASAS.map(([k, n]) => {
+      const d = c.dolares?.[k];
+      return d ? `<div class="cotiz"><span>${n}</span><b>$ ${f0.format(d.venta)}</b>${d.compra ? `<small>compra $ ${f0.format(d.compra)}</small>` : '<small>venta</small>'}</div>` : '';
+    }).join('') + (c.clp ? `<div class="cotiz clp"><span>Peso chileno</span><b>1 US$ = ${f0.format(c.clp.venta)} CLP</b><small>1.000 CLP ≈ US$ ${f0.format(1000 / c.clp.venta)}</small></div>` : '')
+      : '<div class="cotiz"><small>Tocá ↻ para traer las cotizaciones.</small></div>'}</div>`;
+}
+$('#cotizaciones').addEventListener('click', (e) => { if (e.target.closest('[data-cotiz-actualizar]')) actualizarCotizaciones(true); });
+// cada 30 minutos mientras la app está abierta, y al volver a ella
+setInterval(() => { if (!document.hidden) actualizarCotizaciones(); }, 30 * 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) actualizarCotizaciones(); });
 
 // ---------------------------------------------------------------- tema
 const consultaOscuro = window.matchMedia('(prefers-color-scheme: dark)');

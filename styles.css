@@ -502,3 +502,19 @@ dialog form > *, .adj-bloque, .adj-item { min-width: 0; }
 #lista-saldos .item.saldo-usd { background: #e2f4e6; border-color: #c2e5cb; }
 :root[data-tema="oscuro"] #lista-saldos .item.saldo-ars { background: #15253a; border-color: #23384f; }
 :root[data-tema="oscuro"] #lista-saldos .item.saldo-usd { background: #142d1f; border-color: #214431; }
+
+/* Cotizaciones (pestaña Liquidez) */
+.cotizaciones { margin: 0 0 12px; padding: 8px 10px 10px; border: 1px solid var(--borde); border-radius: 12px; background: var(--tarjeta); }
+.cotiz-cab { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); }
+.cotiz-cab small { font-weight: 500; text-transform: none; letter-spacing: 0; margin-left: auto; }
+.icono-mini { background: none; border: 1px solid var(--borde); border-radius: 8px; width: 28px; height: 28px; cursor: pointer; color: var(--texto); font-size: 15px; line-height: 1; }
+.cotiz-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 6px; margin-top: 6px; }
+.cotiz { display: grid; gap: 1px; padding: 6px 8px; border-radius: 8px; background: var(--fondo); min-width: 0; }
+.cotiz span { font-size: 12px; color: var(--gris); }
+.cotiz b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cotiz small { font-size: 11px; color: var(--gris); }
+.cotiz.clp { grid-column: span 2; }
+@media (max-width: 420px) { .cotiz.clp { grid-column: 1 / -1; } }
+/* Saldo en pesos chilenos: CLP a la izquierda del equivalente en dólares */
+.monto-clp { font-size: .78em; font-weight: 500; color: var(--gris); margin-right: 10px; }
+.sin-cotiz { font-size: 11px; color: var(--ambar); }

@@ -1004,3 +1004,8 @@ drop policy if exists "recordatorios_propios" on public.recordatorios;
 create policy "recordatorios_propios" on public.recordatorios for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 grant select, insert, update, delete on public.notas, public.recordatorios to authenticated;
 grant select, update on public.recordatorios to service_role;
+
+-- 20. Saldos en pesos chilenos (CLP): la app los muestra y suma convertidos a US$ con la cotización del día.
+--     saldo_al_pagar no descuenta de cuentas en CLP.
+alter table public.saldos drop constraint if exists saldos_moneda_check;
+alter table public.saldos add constraint saldos_moneda_check check (moneda = any (array['ARS','USD','CLP']));
